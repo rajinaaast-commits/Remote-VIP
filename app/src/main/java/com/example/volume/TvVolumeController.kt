@@ -18,8 +18,8 @@ class TvVolumeController(context: Context) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
-    private var lastActionTime = 0L
     private val debounceThresholdMs = 80L
+    private var lastActionTime = -debounceThresholdMs
 
     companion object {
         private const val TAG = "TvVolumeController"

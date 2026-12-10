@@ -8,15 +8,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,18 +24,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
 import com.example.accessibility.AuraAccessibilityService
-import com.example.keyboard.AuraTvInputMethodService
 import com.example.keyboard.FloatingKeyboardState
 import com.example.keyboard.KeyboardMoveDirection
-import com.example.ui.theme.AuraRemoteTheme
+import com.example.media.TvMediaController
 import com.example.ui.OverlayDisplayMode
 import com.example.ui.TvDynamicBubbleView
+import com.example.ui.theme.AuraRemoteTheme
 import com.example.volume.TvVolumeController
 import com.example.volume.VolumeStatus
 import kotlinx.coroutines.CoroutineScope
@@ -50,19 +51,22 @@ import kotlin.math.abs
 class AuraOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var overlayContainer: View? = null
+    private var overlayContainer: DraggableOverlayContainer? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
 
     private lateinit var prefs: SharedPreferences
     private lateinit var volumeController: TvVolumeController
+    private lateinit var mediaController: TvMediaController
     private val keyboardState = FloatingKeyboardState()
     private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     private var displayMode by mutableStateOf(OverlayDisplayMode.MINIMIZED_BUBBLE)
+    private var isBubbleCollapsed by mutableStateOf(false)
     private var secondsRemaining by mutableIntStateOf(30)
     private var bubbleOpacity by mutableFloatStateOf(0.90f)
     private var keyboardOpacity by mutableFloatStateOf(0.90f)
+    private var gestureStatusFeedback by mutableStateOf<String?>(null)
     private var volumeStatus by mutableStateOf(
         VolumeStatus(0, 100, 0, false, false, "Ready")
     )
@@ -70,6 +74,11 @@ class AuraOverlayService : Service() {
     private val serviceJob = Job()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private var timerJob: Job? = null
+    private var feedbackJob: Job? = null
+
+    // Drag tracking anchor coordinates
+    private var dragAnchorX = 0
+    private var dragAnchorY = 0
 
     companion object {
         private const val TAG = "AuraOverlayService"
@@ -104,13 +113,12 @@ class AuraOverlayService : Service() {
 
         /**
          * Automatically triggers display of the floating keyboard on the TV.
-         * If the service is running, it immediately switches display mode to FLOATING_KEYBOARD.
-         * If the service is not running, it starts the foreground service and commands it to open the keyboard.
          */
         fun triggerFloatingKeyboard(context: Context) {
             val service = currentInstance?.get()
             if (service != null && isRunning) {
                 service.serviceScope.launch(Dispatchers.Main) {
+                    service.isBubbleCollapsed = false
                     service.handleModeChange(OverlayDisplayMode.FLOATING_KEYBOARD)
                 }
             } else {
@@ -154,6 +162,7 @@ class AuraOverlayService : Service() {
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
 
         volumeController = TvVolumeController(this)
+        mediaController = TvMediaController(this)
         volumeStatus = volumeController.getStatus()
 
         startAsForeground()
@@ -169,6 +178,7 @@ class AuraOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_OPEN_KEYBOARD) {
+            isBubbleCollapsed = false
             handleModeChange(OverlayDisplayMode.FLOATING_KEYBOARD)
         }
         return START_STICKY
@@ -204,7 +214,12 @@ class AuraOverlayService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        startForeground(NOTIFICATION_ID, notification)
+        val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
     }
 
     private fun initOverlayView() {
@@ -228,6 +243,7 @@ class AuraOverlayService : Service() {
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
+            title = "AuraOverlayWindow"
             gravity = Gravity.TOP or Gravity.START
             x = initialX
             y = initialY
@@ -248,13 +264,33 @@ class AuraOverlayService : Service() {
                         volumeController = volumeController,
                         bubbleOpacity = bubbleOpacity,
                         keyboardOpacity = keyboardOpacity,
+                        isBubbleCollapsed = isBubbleCollapsed,
+                        gestureFeedback = gestureStatusFeedback,
+                        onToggleBubbleCollapsed = {
+                            toggleCollapsedBubbleState()
+                        },
                         onHomeAction = {
                             resetInactivityTimer()
                             AuraAccessibilityService.performHomeAction(this@AuraOverlayService)
                             handleModeChange(OverlayDisplayMode.MINIMIZED_BUBBLE)
                         },
                         onModeChange = { newMode ->
+                            if (newMode != OverlayDisplayMode.MINIMIZED_BUBBLE) {
+                                isBubbleCollapsed = false
+                            }
                             handleModeChange(newMode)
+                        },
+                        onMediaNext = {
+                            resetInactivityTimer()
+                            mediaController.skipNext()
+                        },
+                        onMediaPrev = {
+                            resetInactivityTimer()
+                            mediaController.skipPrevious()
+                        },
+                        onMediaPlayPause = {
+                            resetInactivityTimer()
+                            mediaController.playPause()
                         },
                         onResetPosition = {
                             resetBubblePosition()
@@ -269,16 +305,10 @@ class AuraOverlayService : Service() {
                             resetInactivityTimer()
                             moveKeyboard(direction)
                         },
-                        onSubmitText = { submitted ->
+                        onSubmitText = {
                             resetInactivityTimer()
-                            // Commit text into background active TV input field
-                            AuraAccessibilityService.commitTextToActiveField(submitted, this@AuraOverlayService)
-                            if (AuraTvInputMethodService.isImeActive()) {
-                                AuraTvInputMethodService.commitTextFromOverlay(submitted)
-                                AuraTvInputMethodService.sendEnterFromOverlay()
-                            }
-                            AuraAccessibilityService.performEnterAction()
-                            // Auto minimize to bubble so user can see their results
+                            // Submission itself is handled once inside FloatingKeyboardScreen;
+                            // auto-minimize to bubble so user can see results on TV.
                             handleModeChange(OverlayDisplayMode.MINIMIZED_BUBBLE)
                         }
                     )
@@ -286,10 +316,104 @@ class AuraOverlayService : Service() {
             }
         }
 
-        // Attach Mouse Drag vs Click TouchListener
-        setupDragTouchListener(composeView)
+        val container = DraggableOverlayContainer(this).apply {
+            contentDescription = "aura_overlay_root"
+            isDragEnabled = true
+            dragSlopMultiplier = 1.0f
 
-        overlayContainer = composeView
+            onDragStart = {
+                val params = this@AuraOverlayService.layoutParams
+                if (params != null) {
+                    dragAnchorX = params.x
+                    dragAnchorY = params.y
+                    feedbackJob?.cancel()
+                    gestureStatusFeedback = "DRAGGING"
+                }
+            }
+
+            onDragMove = { dx, dy ->
+                val params = this@AuraOverlayService.layoutParams
+                if (params != null) {
+                    val dm = resources.displayMetrics
+                    val (clampedX, clampedY) = OverlayDragBoundsHelper.clampPosition(
+                        x = dragAnchorX + dx,
+                        y = dragAnchorY + dy,
+                        viewWidth = width.coerceAtLeast(100),
+                        viewHeight = height.coerceAtLeast(48),
+                        screenWidth = dm.widthPixels,
+                        screenHeight = dm.heightPixels
+                    )
+                    params.x = clampedX
+                    params.y = clampedY
+
+                    try {
+                        windowManager?.updateViewLayout(this, params)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "updateViewLayout drag error", e)
+                    }
+                }
+            }
+
+            onDragEnd = { wasFling, velocityX, _ ->
+                val params = this@AuraOverlayService.layoutParams
+                if (params != null) {
+                    // If user flings horizontally fast in minimized mode, dock smoothly to that screen edge
+                    if (wasFling && displayMode == OverlayDisplayMode.MINIMIZED_BUBBLE && abs(velocityX) > 1200f) {
+                        val dm = resources.displayMetrics
+                        val (snapX, snapY) = OverlayDragBoundsHelper.snapToNearestEdge(
+                            x = params.x,
+                            y = params.y,
+                            viewWidth = width.coerceAtLeast(100),
+                            viewHeight = height.coerceAtLeast(48),
+                            screenWidth = dm.widthPixels,
+                            screenHeight = dm.heightPixels,
+                            velocityX = velocityX
+                        )
+                        params.x = snapX
+                        params.y = snapY
+                        try {
+                            windowManager?.updateViewLayout(this, params)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "updateViewLayout edge snap error", e)
+                        }
+                    }
+
+                    prefs.edit()
+                        .putInt(KEY_POS_X, params.x)
+                        .putInt(KEY_POS_Y, params.y)
+                        .apply()
+                    Log.i(TAG, "Saved repositioned bubble coordinates: (${params.x}, ${params.y})")
+                }
+                gestureStatusFeedback = null
+            }
+
+            onCollapseGesture = {
+                collapseToMinimizedState()
+            }
+
+            onLongPressGesture = {
+                toggleCollapsedOrMinimize()
+            }
+
+            onBackKeyPressed = {
+                if (displayMode == OverlayDisplayMode.FLOATING_KEYBOARD) {
+                    handleModeChange(OverlayDisplayMode.EXPANDED_PANEL)
+                    true
+                } else {
+                    false
+                }
+            }
+
+            addView(
+                composeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        overlayContainer = container
         try {
             windowManager?.addView(overlayContainer, layoutParams)
         } catch (e: Exception) {
@@ -298,98 +422,82 @@ class AuraOverlayService : Service() {
         }
     }
 
-    private fun setupDragTouchListener(view: View) {
-        var startX = 0
-        var startY = 0
-        var touchStartX = 0f
-        var touchStartY = 0f
-        var isDragging = false
-        var lastUpdateTime = 0L
-
-        view.setOnTouchListener { _, event ->
-            // CRITICAL FIX: Only drag when in MINIMIZED_BUBBLE mode.
-            // When in FLOATING_KEYBOARD or EXPANDED_PANEL, all touches and mouse clicks
-            // are for typing keys, scrolling, and clicking buttons! Never drag or consume!
-            if (displayMode != OverlayDisplayMode.MINIMIZED_BUBBLE) {
-                return@setOnTouchListener false
-            }
-
-            val params = layoutParams ?: return@setOnTouchListener false
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = params.x
-                    startY = params.y
-                    touchStartX = event.rawX
-                    touchStartY = event.rawY
-                    isDragging = false
-                    false // Don't consume down yet so clicks can trigger if not dragged
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - touchStartX).toInt()
-                    val dy = (event.rawY - touchStartY).toInt()
-                    if (abs(dx) > 16 || abs(dy) > 16) {
-                        isDragging = true
-                        val now = android.os.SystemClock.uptimeMillis()
-                        if (now - lastUpdateTime > 24L) {
-                            lastUpdateTime = now
-                            params.x = startX + dx
-                            params.y = startY + dy
-                            try {
-                                windowManager?.updateViewLayout(overlayContainer, params)
-                            } catch (e: Exception) {
-                                Log.e(TAG, "updateViewLayout move error", e)
-                            }
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (isDragging) {
-                        // Persist position
-                        prefs.edit()
-                            .putInt(KEY_POS_X, params.x)
-                            .putInt(KEY_POS_Y, params.y)
-                            .apply()
-                        true
-                    } else {
-                        false // Pass click to Compose buttons
-                    }
-                }
-                else -> false
+    private fun showTransientFeedback(message: String) {
+        feedbackJob?.cancel()
+        gestureStatusFeedback = message
+        feedbackJob = serviceScope.launch {
+            delay(1100L)
+            if (gestureStatusFeedback == message) {
+                gestureStatusFeedback = null
             }
         }
+    }
+
+    private fun collapseToMinimizedState() {
+        when (displayMode) {
+            OverlayDisplayMode.FLOATING_KEYBOARD,
+            OverlayDisplayMode.EXPANDED_PANEL -> {
+                isBubbleCollapsed = false
+                handleModeChange(OverlayDisplayMode.MINIMIZED_BUBBLE)
+                showTransientFeedback("MINIMIZED")
+            }
+            OverlayDisplayMode.MINIMIZED_BUBBLE -> {
+                if (!isBubbleCollapsed) {
+                    isBubbleCollapsed = true
+                    showTransientFeedback("COLLAPSED")
+                }
+            }
+        }
+    }
+
+    private fun toggleCollapsedOrMinimize() {
+        if (displayMode != OverlayDisplayMode.MINIMIZED_BUBBLE) {
+            isBubbleCollapsed = false
+            handleModeChange(OverlayDisplayMode.MINIMIZED_BUBBLE)
+            showTransientFeedback("MINIMIZED")
+        } else {
+            toggleCollapsedBubbleState()
+        }
+    }
+
+    private fun toggleCollapsedBubbleState() {
+        isBubbleCollapsed = !isBubbleCollapsed
+        showTransientFeedback(if (isBubbleCollapsed) "COLLAPSED" else "EXPANDED")
     }
 
     private fun handleModeChange(newMode: OverlayDisplayMode) {
         displayMode = newMode
         resetInactivityTimer()
 
+        val container = overlayContainer ?: return
         val params = layoutParams ?: return
+
         when (newMode) {
             OverlayDisplayMode.MINIMIZED_BUBBLE -> {
-                // Background apps should receive D-pad focus
+                container.isDragEnabled = true
+                container.dragSlopMultiplier = 1.0f
                 params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 stopTimer()
             }
             OverlayDisplayMode.EXPANDED_PANEL -> {
+                container.isDragEnabled = true
+                container.dragSlopMultiplier = 1.4f
                 params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 startTimer()
             }
             OverlayDisplayMode.FLOATING_KEYBOARD -> {
-                // Keep FLAG_NOT_FOCUSABLE so background apps (YouTube, Netflix, TV Search)
-                // NEVER lose focus from their active input fields! All mouse/touch clicks still work 100%.
-                params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                // Allow dragging keyboard with higher slop so typing keys remains crisp
+                container.isDragEnabled = true
+                container.dragSlopMultiplier = 2.5f
+                params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 startTimer()
             }
         }
 
         try {
-            windowManager?.updateViewLayout(overlayContainer, params)
+            windowManager?.updateViewLayout(container, params)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update layout params for mode change", e)
         }
@@ -423,12 +531,13 @@ class AuraOverlayService : Service() {
     }
 
     private fun resetBubblePosition() {
+        val container = overlayContainer ?: return
         val params = layoutParams ?: return
         params.x = 80
         params.y = 80
         prefs.edit().putInt(KEY_POS_X, 80).putInt(KEY_POS_Y, 80).apply()
         try {
-            windowManager?.updateViewLayout(overlayContainer, params)
+            windowManager?.updateViewLayout(container, params)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to reset position", e)
         }
@@ -436,9 +545,9 @@ class AuraOverlayService : Service() {
 
     /**
      * Shifts the custom floating keyboard across the screen in the specified direction.
-     * Restricts movement within safe TV screen boundaries.
      */
     fun moveKeyboard(direction: KeyboardMoveDirection) {
+        val container = overlayContainer ?: return
         val params = layoutParams ?: return
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
@@ -471,7 +580,7 @@ class AuraOverlayService : Service() {
             .apply()
 
         try {
-            windowManager?.updateViewLayout(overlayContainer, params)
+            windowManager?.updateViewLayout(container, params)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update layout params on move", e)
         }
@@ -485,6 +594,7 @@ class AuraOverlayService : Service() {
         }
         prefListener?.let { prefs.unregisterOnSharedPreferenceChangeListener(it) }
         stopTimer()
+        feedbackJob?.cancel()
         serviceJob.cancel()
         lifecycleOwner?.destroy()
         if (overlayContainer != null && windowManager != null) {

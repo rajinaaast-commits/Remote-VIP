@@ -44,10 +44,9 @@ object TvInputDetector {
         if (event == null) return
 
         val eventType = event.eventType
-        // Only evaluate relevant focus, click, or text events
+        // Only evaluate focus, click, or window state events (avoid re-triggering during active typing)
         if (eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED &&
             eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
-            eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
             eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         ) {
             return

@@ -44,10 +44,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tv
@@ -118,7 +121,10 @@ fun TvDynamicBubbleView(
     volumeController: TvVolumeController,
     bubbleOpacity: Float = 0.90f,
     keyboardOpacity: Float = 0.90f,
+    isBubbleCollapsed: Boolean = false,
     gestureFeedback: String? = null,
+    onToggleBubbleCollapsed: () -> Unit = {},
+    onComposeDragDelta: ((Float, Float) -> Unit)? = null,
     onHomeAction: () -> Unit = {},
     onSwipeUp: () -> Unit = {},
     onSwipeDown: () -> Unit = {},
@@ -138,13 +144,21 @@ fun TvDynamicBubbleView(
     val context = LocalContext.current
 
     Box(
-        modifier = modifier.wrapContentSize()
+        modifier = modifier
+            .wrapContentSize()
+            .animateContentSize()
     ) {
         when (mode) {
             OverlayDisplayMode.MINIMIZED_BUBBLE -> {
                 DynamicCapsuleBubble(
                     bubbleOpacity = bubbleOpacity,
+                    isCollapsed = isBubbleCollapsed,
                     gestureFeedback = gestureFeedback,
+                    onToggleCollapsed = {
+                        onInteraction()
+                        onToggleBubbleCollapsed()
+                    },
+                    onComposeDragDelta = onComposeDragDelta,
                     onExpand = {
                         onInteraction()
                         onModeChange(OverlayDisplayMode.EXPANDED_PANEL)
@@ -182,6 +196,7 @@ fun TvDynamicBubbleView(
                     secondsRemaining = secondsRemaining,
                     volumeStatus = volumeStatus,
                     bubbleOpacity = bubbleOpacity,
+                    onComposeDragDelta = onComposeDragDelta,
                     onVolumeUp = {
                         onInteraction()
                         volumeController.volumeUp()
@@ -279,7 +294,10 @@ fun TvDynamicBubbleView(
 @Composable
 fun DynamicCapsuleBubble(
     bubbleOpacity: Float = 0.90f,
+    isCollapsed: Boolean = false,
     gestureFeedback: String? = null,
+    onToggleCollapsed: () -> Unit = {},
+    onComposeDragDelta: ((Float, Float) -> Unit)? = null,
     onExpand: () -> Unit,
     onOpenKeyboard: () -> Unit = {},
     onHomeAction: () -> Unit = {},
@@ -303,6 +321,76 @@ fun DynamicCapsuleBubble(
         label = "pulseAlpha"
     )
 
+    val dragGestureModifier = if (onComposeDragDelta != null) {
+        Modifier.pointerInput(isCollapsed) {
+            var totalDragY = 0f
+            detectDragGestures(
+                onDragStart = { totalDragY = 0f },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    totalDragY += dragAmount.y
+                    onComposeDragDelta(dragAmount.x, dragAmount.y)
+                },
+                onDragEnd = {
+                    if (totalDragY > 70f) {
+                        if (!isCollapsed) {
+                            onToggleCollapsed()
+                        }
+                        onSwipeDown()
+                    } else if (totalDragY < -70f) {
+                        if (isCollapsed) {
+                            onToggleCollapsed()
+                        }
+                        onSwipeUp()
+                    }
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    if (isCollapsed) {
+        // Ultra-compact collapsed bubble orb (52.dp circular touch target)
+        Surface(
+            onClick = onToggleCollapsed,
+            interactionSource = interactionSource,
+            shape = CircleShape,
+            color = Color(0xFF0A0F1D).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
+            border = BorderStroke(
+                width = if (isFocused || isHovered || gestureFeedback != null) 2.5.dp else 1.5.dp,
+                brush = Brush.linearGradient(listOf(AuraCyanNeon, AuraCyanDim))
+            ),
+            shadowElevation = if (isFocused || isHovered) 16.dp else 8.dp,
+            modifier = Modifier
+                .size(52.dp)
+                .then(dragGestureModifier)
+                .focusable(interactionSource = interactionSource)
+                .testTag("collapsed_minimized_bubble")
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tv,
+                    contentDescription = "Restore Aura Floating Bubble",
+                    tint = AuraCyanNeon,
+                    modifier = Modifier.size(22.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(AuraCyanNeon.copy(alpha = pulseAlpha))
+                )
+            }
+        }
+        return
+    }
+
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = Color(0xFF0A0F1D).copy(alpha = bubbleOpacity.coerceIn(0.2f, 1f)), // Configurable opacity
@@ -316,14 +404,27 @@ fun DynamicCapsuleBubble(
         ),
         shadowElevation = if (isFocused || isHovered || gestureFeedback != null) 16.dp else 8.dp,
         modifier = Modifier
+            .then(dragGestureModifier)
             .testTag("dynamic_bubble_capsule")
             .shadow(12.dp, RoundedCornerShape(28.dp))
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
         ) {
+            // Drag-and-drop grip indicator: visually informs user the bubble can be dragged
+            Icon(
+                imageVector = Icons.Default.DragIndicator,
+                contentDescription = "Drag-and-drop to reposition remote assistant anywhere on TV screen",
+                tint = if (gestureFeedback != null) AuraCyanNeon else AuraCyanDim.copy(alpha = 0.6f),
+                modifier = Modifier
+                    .size(16.dp)
+                    .testTag("bubble_drag_grip")
+            )
+
+            Spacer(modifier = Modifier.width(2.dp))
+
             // Main Capsule pill area (click to expand full control panel)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -470,6 +571,40 @@ fun DynamicCapsuleBubble(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Collapse Bubble to ultra-compact minimized orb
+            val collapseInteraction = remember { MutableInteractionSource() }
+            val isCollapseFocused by collapseInteraction.collectIsFocusedAsState()
+            val isCollapseHovered by collapseInteraction.collectIsHoveredAsState()
+
+            Surface(
+                onClick = onToggleCollapsed,
+                interactionSource = collapseInteraction,
+                shape = CircleShape,
+                color = if (isCollapseFocused || isCollapseHovered) AuraCyanNeon else Color(0xFF16233B),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isCollapseFocused || isCollapseHovered) Color.White else AuraCyanDim.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("btn_bubble_collapse")
+                    .focusable(interactionSource = collapseInteraction)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = "Collapse bubble to minimized state",
+                        tint = if (isCollapseFocused || isCollapseHovered) AuraDarkBg else AuraTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -482,6 +617,7 @@ fun ExpandedRemotePanel(
     secondsRemaining: Int,
     volumeStatus: VolumeStatus,
     bubbleOpacity: Float = 0.90f,
+    onComposeDragDelta: ((Float, Float) -> Unit)? = null,
     onVolumeUp: () -> Unit,
     onVolumeDown: () -> Unit,
     onToggleMute: () -> Unit,
@@ -495,6 +631,27 @@ fun ExpandedRemotePanel(
     onResetPosition: () -> Unit,
     onCloseService: () -> Unit
 ) {
+    val panelDragModifier = if (onComposeDragDelta != null) {
+        Modifier.pointerInput(Unit) {
+            var dragY = 0f
+            detectDragGestures(
+                onDragStart = { dragY = 0f },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    dragY += dragAmount.y
+                    onComposeDragDelta(dragAmount.x, dragAmount.y)
+                },
+                onDragEnd = {
+                    if (dragY > 85f) {
+                        onMinimize()
+                    }
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color(0xFF0D172A).copy(alpha = bubbleOpacity.coerceIn(0.2f, 1f)), // Configurable opacity
@@ -503,11 +660,29 @@ fun ExpandedRemotePanel(
         modifier = Modifier
             .width(360.dp)
             .wrapContentHeight()
+            .then(panelDragModifier)
             .testTag("expanded_remote_panel")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp)
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 18.dp)
         ) {
+            // Top Drag Handle Pill (visually indicates panel can be dragged or swiped down to collapse)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(AuraCyanDim.copy(alpha = 0.55f))
+                        .testTag("expanded_panel_drag_handle")
+                )
+            }
+
             // Header: Dynamic pill title + Auto-minimize timer + Quick window actions
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -547,6 +722,17 @@ fun ExpandedRemotePanel(
 
                 // Window action icons
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onMinimize,
+                        modifier = Modifier.size(32.dp).testTag("btn_collapse_panel")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Collapse to Minimized Bubble",
+                            tint = AuraCyanNeon,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onResetPosition,
                         modifier = Modifier.size(32.dp).testTag("btn_reset_pos")

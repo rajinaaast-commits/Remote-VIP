@@ -26,7 +26,7 @@ class TvMediaController(private val context: Context) {
         private const val DEBOUNCE_INTERVAL_MS = 250L
     }
 
-    private var lastEventTime: Long = 0L
+    private var lastEventTime: Long = -1L
 
     fun skipNext(): MediaActionStatus {
         if (!debounce()) {
@@ -87,7 +87,7 @@ class TvMediaController(private val context: Context) {
 
     private fun debounce(): Boolean {
         val now = SystemClock.uptimeMillis()
-        if (now - lastEventTime < DEBOUNCE_INTERVAL_MS) {
+        if (lastEventTime >= 0L && now - lastEventTime < DEBOUNCE_INTERVAL_MS) {
             return false
         }
         lastEventTime = now

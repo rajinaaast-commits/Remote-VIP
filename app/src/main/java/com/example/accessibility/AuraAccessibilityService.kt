@@ -168,16 +168,18 @@ class AuraAccessibilityService : AccessibilityService() {
                     Log.e(TAG, "Error cleaning background processes on home action", e)
                 }
 
-                try {
-                    val homeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
-                        addCategory(android.content.Intent.CATEGORY_HOME)
-                        flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                if (!dispatchedByA11y) {
+                    try {
+                        val homeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+                            addCategory(android.content.Intent.CATEGORY_HOME)
+                            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                        }
+                        context.startActivity(homeIntent)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to launch home intent fallback", e)
                     }
-                    context.startActivity(homeIntent)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to launch home intent fallback", e)
                 }
             }
 
@@ -332,8 +334,17 @@ class AuraAccessibilityService : AccessibilityService() {
 
         private fun isOverlayWindow(win: AccessibilityWindowInfo, root: AccessibilityNodeInfo, service: AccessibilityService): Boolean {
             if (win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return true
+            val title = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                win.title?.toString()
+            } else null
+            if (title == "AuraOverlayWindow") return true
+            if (win.type == AccessibilityWindowInfo.TYPE_SYSTEM && root.packageName == service.packageName) return true
+            if (root.contentDescription?.toString() == "aura_overlay_root") return true
             val id = root.viewIdResourceName ?: ""
-            return id.contains("floating_keyboard_screen_container") || id.contains("dynamic_bubble_capsule")
+            return id.contains("floating_keyboard_screen_container") ||
+                    id.contains("dynamic_bubble_capsule") ||
+                    id.contains("expanded_remote_panel") ||
+                    id.contains("collapsed_minimized_bubble")
         }
 
         private fun findTargetInputNode(service: AccessibilityService): AccessibilityNodeInfo? {

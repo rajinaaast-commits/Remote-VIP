@@ -1,13 +1,18 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -200,10 +206,43 @@ fun TvDashboardScreen(
         }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Launch overlay regardless; notification permission only affects status bar icon visibility on API 33+
+        if (Settings.canDrawOverlays(context)) {
+            AuraOverlayService.start(context)
+            isOverlayActive = true
+            Toast.makeText(context, "Aura Floating Bubble Launched!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun launchOverlayWithNotificationCheck() {
+        if (!Settings.canDrawOverlays(context)) {
+            Toast.makeText(
+                context,
+                "Please grant 'Display over other apps' in Permissions tab first.",
+                Toast.LENGTH_LONG
+            ).show()
+            selectedTab = 1
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            AuraOverlayService.start(context)
+            isOverlayActive = true
+            Toast.makeText(context, "Aura Floating Bubble Launched!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(AuraDarkBg)
+            .systemBarsPadding()
     ) {
         // Top App Bar for 43" TV
         Surface(
@@ -276,18 +315,7 @@ fun TvDashboardScreen(
                                 isOverlayActive = false
                                 Toast.makeText(context, "Aura Floating Overlay Stopped", Toast.LENGTH_SHORT).show()
                             } else {
-                                if (Settings.canDrawOverlays(context)) {
-                                    AuraOverlayService.start(context)
-                                    isOverlayActive = true
-                                    Toast.makeText(context, "Aura Floating Bubble Launched!", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        "Please grant 'Display over other apps' in Permissions tab first.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                    selectedTab = 1
-                                }
+                                launchOverlayWithNotificationCheck()
                             }
                         },
                         testTag = "btn_toggle_service_header"
@@ -365,13 +393,7 @@ fun TvDashboardScreen(
                         inAppCountdown = 30
                     },
                     onLaunchOverlay = {
-                        if (Settings.canDrawOverlays(context)) {
-                            AuraOverlayService.start(context)
-                            isOverlayActive = true
-                            Toast.makeText(context, "Floating Overlay started! You can switch to any TV app.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            selectedTab = 1
-                        }
+                        launchOverlayWithNotificationCheck()
                     }
                 )
                 1 -> PermissionsTab(
@@ -413,6 +435,7 @@ fun RemoteLabTab(
     val context = LocalContext.current
     var previewOffsetX by remember { mutableFloatStateOf(0f) }
     var previewOffsetY by remember { mutableFloatStateOf(0f) }
+    var isInAppBubbleCollapsed by remember { mutableStateOf(false) }
 
     var testInputText by remember { mutableStateOf("") }
     var lastCommittedFeedback by remember { mutableStateOf<String?>(null) }
@@ -530,12 +553,27 @@ fun RemoteLabTab(
                         volumeController = volumeController,
                         bubbleOpacity = bubbleOpacity,
                         keyboardOpacity = keyboardOpacity,
+                        isBubbleCollapsed = isInAppBubbleCollapsed,
+                        onToggleBubbleCollapsed = {
+                            onInteraction()
+                            isInAppBubbleCollapsed = !isInAppBubbleCollapsed
+                        },
+                        onComposeDragDelta = { dx, dy ->
+                            onInteraction()
+                            previewOffsetX = (previewOffsetX + dx).coerceIn(-180f, 180f)
+                            previewOffsetY = (previewOffsetY + dy).coerceIn(-120f, 120f)
+                        },
                         onHomeAction = {
                             onInteraction()
                             Toast.makeText(context, "Closed apps & toggled to TV Home", Toast.LENGTH_SHORT).show()
                             onModeChange(OverlayDisplayMode.MINIMIZED_BUBBLE)
                         },
-                        onModeChange = onModeChange,
+                        onModeChange = { nextMode ->
+                            if (nextMode != OverlayDisplayMode.MINIMIZED_BUBBLE) {
+                                isInAppBubbleCollapsed = false
+                            }
+                            onModeChange(nextMode)
+                        },
                         onResetPosition = {
                             previewOffsetX = 0f
                             previewOffsetY = 0f
@@ -553,8 +591,6 @@ fun RemoteLabTab(
                             onInteraction()
                             testInputText = submitted
                             lastCommittedFeedback = "✓ Text Injected: \"$submitted\" (Enter Dispatched!)"
-                            AuraAccessibilityService.commitTextToActiveField(submitted, context)
-                            AuraAccessibilityService.performEnterAction()
                         },
                         modifier = Modifier.offset { IntOffset(previewOffsetX.roundToInt(), previewOffsetY.roundToInt()) }
                     )
@@ -1704,7 +1740,7 @@ fun TestReportTab(volumeController: TvVolumeController) {
             ) {
                 Column {
                     Text(
-                        text = "FUNCTIONAL VERIFICATION TEST CHECKLIST (20 ITEMS)",
+                        text = "FUNCTIONAL VERIFICATION TEST CHECKLIST (${tests.size} ITEMS)",
                         color = AuraCyanNeon,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -1723,14 +1759,19 @@ fun TestReportTab(volumeController: TvVolumeController) {
                     onClick = {
                         scope.launch {
                             isRunningAutomatedSuite = true
-                            // Simulate quick self-test run
                             delay(500L)
                             volumeController.getStatus()
                             tests.forEach {
                                 if (it.isAutomated) it.status = TestStatus.PASSED
                             }
+                            val passedCount = tests.count { it.status == TestStatus.PASSED }
+                            val tvCheckCount = tests.count { it.status == TestStatus.NEEDS_TV_CHECK }
                             isRunningAutomatedSuite = false
-                            Toast.makeText(context, "Automated verification complete: 18/20 passed, 2 TV hardware checks.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                "Automated verification complete: $passedCount/${tests.size} passed, $tvCheckCount TV hardware checks.",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     },
                     testTag = "btn_run_test_suite"

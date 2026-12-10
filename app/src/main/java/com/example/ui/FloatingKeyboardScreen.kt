@@ -49,15 +49,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -123,23 +123,30 @@ fun FloatingKeyboardScreen(
             // 1. Copy to clipboard for instant paste convenience
             keyboardState.copyToClipboard(context)
 
-            // 2. Commit text directly to active TV app input field via Accessibility Service
+            // 2. Commit via active system IME first; otherwise inject via Accessibility Service
             var injected = false
-            if (submitted.isNotEmpty()) {
-                injected = AuraAccessibilityService.commitTextToActiveField(submitted, context)
-            }
-
-            // 3. Commit via system Virtual Keyboard if active
-            if (AuraTvInputMethodService.isImeActive()) {
-                val imeOk = AuraTvInputMethodService.commitTextFromOverlay(submitted)
+            val imeHandled = if (AuraTvInputMethodService.isImeActive()) {
+                val imeOk = if (submitted.isNotEmpty()) {
+                    AuraTvInputMethodService.commitTextFromOverlay(submitted)
+                } else {
+                    true
+                }
                 AuraTvInputMethodService.sendEnterFromOverlay()
-                if (imeOk) injected = true
+                imeOk
+            } else {
+                false
             }
 
-            // 4. Dispatch Enter/Search action to the focused input field
-            AuraAccessibilityService.performEnterAction()
+            if (imeHandled) {
+                injected = true
+            } else {
+                if (submitted.isNotEmpty()) {
+                    injected = AuraAccessibilityService.commitTextToActiveField(submitted, context)
+                }
+                AuraAccessibilityService.performEnterAction()
+            }
 
-            // 5. Notify parent callback (which auto-minimizes bubble)
+            // 3. Notify parent callback (which updates preview/minimizes bubble)
             onSubmitText(submitted)
 
             if (injected) {
@@ -172,6 +179,13 @@ fun FloatingKeyboardScreen(
         ),
         label = "cursorAlpha"
     )
+
+    val textInputFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            textInputFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -384,16 +398,23 @@ fun FloatingKeyboardScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(textInputFocusRequester)
+                                .focusable()
                                 .onKeyEvent { keyEvent ->
                                     if (keyEvent.type == KeyEventType.KeyDown) {
                                         when (keyEvent.key) {
-                                            Key.Enter -> {
+                                            Key.Enter, Key.NumPadEnter -> {
                                                 performSubmit()
                                                 true
                                             }
                                             Key.Backspace -> {
                                                 onInteraction()
                                                 keyboardState.deleteBackward()
+                                                true
+                                            }
+                                            Key.Spacebar -> {
+                                                onInteraction()
+                                                keyboardState.insertSpace()
                                                 true
                                             }
                                             Key.DirectionLeft -> {
@@ -406,52 +427,84 @@ fun FloatingKeyboardScreen(
                                                 keyboardState.moveCursorRight()
                                                 true
                                             }
-                                            else -> false
+                                            Key.Escape -> {
+                                                onInteraction()
+                                                onCloseKeyboard()
+                                                true
+                                            }
+                                            else -> {
+                                                val native = keyEvent.nativeKeyEvent
+                                                val unicode = native.getUnicodeChar(native.metaState)
+                                                if (unicode > 0 && !Character.isISOControl(unicode)) {
+                                                    onInteraction()
+                                                    keyboardState.insertText(unicode.toChar().toString())
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
                                         }
                                     } else {
                                         false
                                     }
                                 }
+                                .padding(vertical = 4.dp)
+                                .testTag("basic_text_field_editor")
                         ) {
                             val text = keyboardState.text
                             val cursor = keyboardState.cursorPosition.coerceIn(0, text.length)
+                            val beforeCursor = text.substring(0, cursor)
+                            val afterCursor = text.substring(cursor)
 
-                            BasicTextField(
-                                value = TextFieldValue(text, TextRange(cursor)),
-                                onValueChange = { tfv ->
-                                    onInteraction()
-                                    keyboardState.setTextDirect(tfv.text, tfv.selection.end)
-                                },
-                                textStyle = TextStyle(
-                                    color = AuraTextPrimary,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace
-                                ),
-                                cursorBrush = SolidColor(AuraCyanNeon),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = { performSubmit() },
-                                    onDone = { performSubmit() }
-                                ),
-                                decorationBox = { innerTextField ->
-                                    if (text.isEmpty()) {
-                                        Text(
-                                            text = "Click keys with mouse or type with physical keyboard...",
-                                            color = AuraTextMuted,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Normal,
-                                            fontFamily = FontFamily.Monospace,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    innerTextField()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("basic_text_field_editor")
-                            )
+                            if (text.isEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .height(20.dp)
+                                            .background(AuraCyanNeon.copy(alpha = cursorAlpha))
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Click keys with mouse or type with physical keyboard...",
+                                        color = AuraTextMuted,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = beforeCursor,
+                                        color = AuraTextPrimary,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .height(20.dp)
+                                            .background(AuraCyanNeon.copy(alpha = cursorAlpha))
+                                    )
+                                    Text(
+                                        text = afterCursor,
+                                        color = AuraTextPrimary,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(8.dp))
