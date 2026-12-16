@@ -399,4 +399,38 @@ class ExampleRobolectricTest {
     assertEquals(0L, com.example.optimization.TvMemoryCacheOptimizer.measureTotalAppCacheBytes(context))
     assertTrue(report.toSummaryText().contains("Cleared"))
   }
+
+  @Test
+  fun `floatingKeyboardScreen renders compact TV layout with domain pills and inserts text`() {
+    val kbState = com.example.keyboard.FloatingKeyboardState()
+    var submitted = ""
+
+    composeTestRule.setContent {
+      com.example.ui.theme.AuraRemoteTheme {
+        com.example.ui.FloatingKeyboardScreen(
+          keyboardState = kbState,
+          onSubmitText = { submitted = it }
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    // Verify top domain pills and bottom TV action bar match the compact reference layout
+    composeTestRule.onNode(hasTestTag("kb_pill_gmail")).assertExists()
+    composeTestRule.onNode(hasTestTag("kb_pill_ymail")).assertExists()
+    composeTestRule.onNode(hasTestTag("kb_pill_hotmail")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_symbols_toggle")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_dash")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_underscore")).assertExists()
+
+    composeTestRule.onNode(hasTestTag("key_H")).performClick()
+    composeTestRule.onNode(hasTestTag("key_I")).performClick()
+    composeTestRule.onNode(hasTestTag("kb_pill_gmail")).performClick()
+    composeTestRule.onNode(hasTestTag("key_enter")).performClick()
+
+    composeTestRule.waitForIdle()
+    assertEquals("hi@gmail.com", kbState.text)
+    assertEquals("hi@gmail.com", submitted)
+  }
 }

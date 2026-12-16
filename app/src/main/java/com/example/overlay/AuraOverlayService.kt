@@ -92,6 +92,8 @@ class AuraOverlayService : Service() {
         const val PREFS_NAME = "aura_remote_overlay_prefs"
         const val KEY_POS_X = "overlay_x"
         const val KEY_POS_Y = "overlay_y"
+        const val KEY_KB_POS_X = "keyboard_pos_x"
+        const val KEY_KB_POS_Y = "keyboard_pos_y"
         const val KEY_BUBBLE_OPACITY = "bubble_opacity"
         const val KEY_KEYBOARD_OPACITY = "keyboard_opacity"
         const val KEY_AUTO_SHOW_KEYBOARD = "auto_show_keyboard"
@@ -444,11 +446,12 @@ class AuraOverlayService : Service() {
                         }
                     }
 
+                    val isKbMode = displayMode == OverlayDisplayMode.FLOATING_KEYBOARD
                     prefs.edit()
-                        .putInt(KEY_POS_X, params.x)
-                        .putInt(KEY_POS_Y, params.y)
+                        .putInt(if (isKbMode) KEY_KB_POS_X else KEY_POS_X, params.x)
+                        .putInt(if (isKbMode) KEY_KB_POS_Y else KEY_POS_Y, params.y)
                         .apply()
-                    Log.i(TAG, "Saved repositioned bubble coordinates: (${params.x}, ${params.y})")
+                    Log.i(TAG, "Saved repositioned ${if (isKbMode) "keyboard" else "bubble"} coordinates: (${params.x}, ${params.y})")
                 }
                 gestureStatusFeedback = null
             }
@@ -534,7 +537,18 @@ class AuraOverlayService : Service() {
         showTransientFeedback(if (isBubbleCollapsed) "COLLAPSED" else "EXPANDED")
     }
 
+    private fun computeCenteredKeyboardCoordinates(): Pair<Int, Int> {
+        val dm = resources.displayMetrics
+        val density = dm.density
+        val kbWidthPx = (430f * density).toInt().coerceAtMost((dm.widthPixels * 0.92f).toInt())
+        val kbHeightPx = (290f * density).toInt().coerceAtMost((dm.heightPixels * 0.85f).toInt())
+        val centerX = ((dm.widthPixels - kbWidthPx) / 2).coerceAtLeast(12)
+        val centerY = ((dm.heightPixels - kbHeightPx) / 2).coerceAtLeast(12)
+        return centerX to centerY
+    }
+
     private fun handleModeChange(newMode: OverlayDisplayMode) {
+        val previousMode = displayMode
         displayMode = newMode
         resetInactivityTimer()
 
@@ -547,6 +561,10 @@ class AuraOverlayService : Service() {
                 container.dragSlopMultiplier = 1.0f
                 params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                if (previousMode == OverlayDisplayMode.FLOATING_KEYBOARD) {
+                    params.x = prefs.getInt(KEY_POS_X, 80)
+                    params.y = prefs.getInt(KEY_POS_Y, 80)
+                }
                 stopTimer()
             }
             OverlayDisplayMode.EXPANDED_PANEL -> {
@@ -554,6 +572,10 @@ class AuraOverlayService : Service() {
                 container.dragSlopMultiplier = 1.4f
                 params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                if (previousMode == OverlayDisplayMode.FLOATING_KEYBOARD) {
+                    params.x = prefs.getInt(KEY_POS_X, 80)
+                    params.y = prefs.getInt(KEY_POS_Y, 80)
+                }
                 startTimer()
             }
             OverlayDisplayMode.FLOATING_KEYBOARD -> {
@@ -561,6 +583,9 @@ class AuraOverlayService : Service() {
                 container.isDragEnabled = true
                 container.dragSlopMultiplier = 2.5f
                 params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                val (defaultCenterX, defaultCenterY) = computeCenteredKeyboardCoordinates()
+                params.x = prefs.getInt(KEY_KB_POS_X, defaultCenterX)
+                params.y = prefs.getInt(KEY_KB_POS_Y, defaultCenterY)
                 startTimer()
             }
         }
@@ -621,8 +646,8 @@ class AuraOverlayService : Service() {
         val dm = resources.displayMetrics
         val screenWidth = dm.widthPixels
         val screenHeight = dm.heightPixels
-        val stepX = 140
-        val stepY = 100
+        val stepX = (90f * dm.density).toInt()
+        val stepY = (70f * dm.density).toInt()
 
         when (direction) {
             KeyboardMoveDirection.LEFT -> {
@@ -638,14 +663,16 @@ class AuraOverlayService : Service() {
                 params.y = (params.y + stepY).coerceAtMost((screenHeight - 200).coerceAtLeast(100))
             }
             KeyboardMoveDirection.CENTER -> {
-                params.x = ((screenWidth - 640) / 2).coerceAtLeast(20)
-                params.y = ((screenHeight - 440) / 2).coerceAtLeast(20)
+                val (cx, cy) = computeCenteredKeyboardCoordinates()
+                params.x = cx
+                params.y = cy
             }
         }
 
+        val isKbMode = displayMode == OverlayDisplayMode.FLOATING_KEYBOARD
         prefs.edit()
-            .putInt(KEY_POS_X, params.x)
-            .putInt(KEY_POS_Y, params.y)
+            .putInt(if (isKbMode) KEY_KB_POS_X else KEY_POS_X, params.x)
+            .putInt(if (isKbMode) KEY_KB_POS_Y else KEY_POS_Y, params.y)
             .apply()
 
         try {

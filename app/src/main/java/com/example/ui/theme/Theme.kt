@@ -5,12 +5,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
 private val AuraColorScheme = darkColorScheme(
-    primary = AuraCyanNeon,
+    primary = AuraOrangeNeon,
     onPrimary = AuraDarkBg,
     primaryContainer = AuraKeyBg,
-    onPrimaryContainer = AuraCyanNeon,
-    secondary = AuraCyanDim,
+    onPrimaryContainer = AuraOrangeGold,
+    secondary = AuraOrangeDim,
     onSecondary = AuraDarkBg,
+    tertiary = AuraOrangeGold,
+    onTertiary = AuraDarkBg,
     background = AuraDarkBg,
     onBackground = AuraTextPrimary,
     surface = AuraSurfaceDark,

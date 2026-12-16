@@ -105,6 +105,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.ui.theme.AuraAccentBorderGradient
 import com.example.ui.theme.AuraAmber
 import com.example.ui.theme.AuraCardDark
 import com.example.ui.theme.AuraCyanDim
@@ -676,7 +677,7 @@ fun VideoPlayerTab() {
         // Left Pane: Advanced ExoPlayer Viewport + Pro Transport & > 4 Min Detection HUD
         Card(
             colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
-            border = BorderStroke(1.dp, AuraCyanDim.copy(alpha = 0.4f)),
+            border = BorderStroke(1.dp, AuraAccentBorderGradient),
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .weight(1.35f)
@@ -969,7 +970,7 @@ fun VideoPlayerTab() {
         // Right Pane: > 4 Minute Video Detector Scanner & Playlist
         Card(
             colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
-            border = BorderStroke(1.dp, AuraCyanDim.copy(alpha = 0.4f)),
+            border = BorderStroke(1.dp, AuraAccentBorderGradient),
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .weight(0.95f)
@@ -1142,8 +1143,8 @@ fun VideoPlayerTab() {
                             .fillMaxWidth()
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF080D18))
-                            .border(1.dp, AuraCyanDim.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                            .background(Color(0xFF120A06))
+                            .border(1.dp, AuraCyanDim.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                             .padding(16.dp)
                     ) {
                         Text(

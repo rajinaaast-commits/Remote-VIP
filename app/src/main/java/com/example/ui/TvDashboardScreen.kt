@@ -112,7 +112,9 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AuraAccessibilityService
 import com.example.keyboard.FloatingKeyboardState
 import com.example.overlay.AuraOverlayService
+import com.example.ui.theme.AuraAccentBorderGradient
 import com.example.ui.theme.AuraAmber
+import com.example.ui.theme.AuraBackgroundGradient
 import com.example.ui.theme.AuraCardDark
 import com.example.ui.theme.AuraCyanDim
 import com.example.ui.theme.AuraCyanGlow
@@ -120,9 +122,12 @@ import com.example.ui.theme.AuraCyanNeon
 import com.example.ui.theme.AuraDarkBg
 import com.example.ui.theme.AuraGlass90
 import com.example.ui.theme.AuraGreen
+import com.example.ui.theme.AuraHeaderGradient
 import com.example.ui.theme.AuraKeyBg
+import com.example.ui.theme.AuraPrimaryGradient
 import com.example.ui.theme.AuraRed
 import com.example.ui.theme.AuraSurfaceDark
+import com.example.ui.theme.AuraSurfaceGradient
 import com.example.media.TvMediaController
 import com.example.optimization.MemorySnapshot
 import com.example.optimization.OptimizationResult
@@ -264,13 +269,13 @@ fun TvDashboardScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AuraDarkBg)
+            .background(AuraBackgroundGradient)
             .systemBarsPadding()
     ) {
         // Top App Bar for 43" TV
         Surface(
-            color = AuraSurfaceDark,
-            border = BorderStroke(1.dp, AuraCyanDim.copy(alpha = 0.3f)),
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, AuraAccentBorderGradient),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -278,6 +283,7 @@ fun TvDashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(AuraHeaderGradient)
                     .padding(horizontal = 24.dp, vertical = 14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +291,7 @@ fun TvDashboardScreen(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(AuraCyanNeon)
+                            .background(AuraPrimaryGradient)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
@@ -583,8 +589,8 @@ fun RemoteLabTab(
                         .fillMaxWidth()
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF070B14))
-                        .border(1.dp, AuraCyanDim.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                        .background(Color(0xFF0E0805))
+                        .border(1.5.dp, AuraAccentBorderGradient, RoundedCornerShape(16.dp))
                         .padding(16.dp)
                 ) {
                     TvDynamicBubbleView(
@@ -713,7 +719,7 @@ fun RemoteLabTab(
             // YouTube TV Next Video & Right-Side Video Swipe Controls Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
-                border = BorderStroke(1.5.dp, AuraCyanNeon.copy(alpha = 0.7f)),
+                border = BorderStroke(1.5.dp, AuraAccentBorderGradient),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -903,8 +909,8 @@ fun RemoteLabTab(
                             unfocusedTextColor = AuraTextPrimary,
                             focusedBorderColor = AuraCyanNeon,
                             unfocusedBorderColor = AuraCyanDim.copy(alpha = 0.5f),
-                            focusedContainerColor = Color(0xFF090E1A),
-                            unfocusedContainerColor = Color(0xFF090E1A)
+                            focusedContainerColor = Color(0xFF120A06),
+                            unfocusedContainerColor = Color(0xFF120A06)
                         ),
                         singleLine = true,
                         modifier = Modifier
@@ -1010,7 +1016,7 @@ fun RemoteLabTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF0D172A))
+                            .background(Color(0xFF170D08))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -1498,7 +1504,7 @@ fun RemoteLabTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF0A0F1D))
+                            .background(Color(0xFF120A06))
                             .padding(10.dp)
                     ) {
                         Text(
@@ -1746,7 +1752,7 @@ fun HardwareTab(context: Context) {
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
-                border = BorderStroke(1.5.dp, AuraCyanNeon.copy(alpha = 0.7f)),
+                border = BorderStroke(1.5.dp, AuraAccentBorderGradient),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2006,8 +2012,8 @@ fun StatBox(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF090D18))
-            .border(1.dp, AuraCyanDim.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+            .background(Color(0xFF120A06))
+            .border(1.dp, AuraCyanDim.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
             .padding(12.dp)
     ) {
         Column {

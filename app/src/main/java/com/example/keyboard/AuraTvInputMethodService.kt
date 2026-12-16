@@ -1,6 +1,7 @@
 package com.example.keyboard
 
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.util.Log
@@ -9,32 +10,36 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.lang.ref.WeakReference
 
 /**
- * Compact Bubble Keyboard for Android TV.
+ * Compact Centered TV Default Keyboard (IME) matching Android TV's clean floating card
+ * proportions and layout, styled with the Aura Orange + Amber Gold Premium Gradient theme.
  *
- * When set as the default keyboard on Android TV, instead of covering half the TV
- * screen with a massive full-width pad or entering fullscreen extract mode, this
- * displays an ultra-compact, sleek floating bubble bar (pill layout) with essential
- * quick actions (Enter/Go, Del, Space, Clear) and an optional collapsible 2-row mini keyboard.
- *
- * Uses [onComputeInsets] touchable regions so transparent areas around the bubble
- * remain 100% click-through to the TV app underneath.
+ * Placed in the middle of the TV screen via [Gravity.CENTER] and confined touchable insets
+ * so background apps stay full-screen and clickable around the keyboard.
  */
 class AuraTvInputMethodService : InputMethodService() {
 
     private var isShift = false
-    private var isMiniKeysVisible = false
+    private var isSymbolsMode = false
     private var bubbleCardView: LinearLayout? = null
-    private var miniKeysContainer: LinearLayout? = null
-    private var toggleKeysBtn: Button? = null
-    private var shiftBtn: Button? = null
-    private val miniLetterButtons = mutableListOf<Pair<String, Button>>()
+    private var shiftTextView: TextView? = null
+    private var modeToggleTextView: TextView? = null
+
+    private data class KeyHolder(
+        val container: FrameLayout,
+        val mainLabel: TextView,
+        val supLabel: TextView?,
+        val alphaChar: String,
+        val symChar: String,
+        val isLetter: Boolean
+    )
+
+    private val dynamicKeys = mutableListOf<KeyHolder>()
 
     companion object {
         private const val TAG = "AuraTvInputMethod"
@@ -102,38 +107,47 @@ class AuraTvInputMethodService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         currentInstance = WeakReference(this)
+        try {
+            window?.window?.apply {
+                setGravity(Gravity.CENTER)
+                setBackgroundDrawableResource(android.R.color.transparent)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to set centered IME window gravity", e)
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         bubbleCardView = null
-        miniKeysContainer = null
-        toggleKeysBtn = null
-        shiftBtn = null
-        miniLetterButtons.clear()
+        shiftTextView = null
+        modeToggleTextView = null
+        dynamicKeys.clear()
         if (currentInstance?.get() == this) {
             currentInstance = null
         }
     }
 
-    /**
-     * Never expand to Android TV's fullscreen ExtractEditText mode when set as default keyboard;
-     * keep the sleek floating bubble compact and unobtrusive.
-     */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     /**
-     * Confine touchable IME insets strictly to [bubbleCardView] so taps outside the
-     * floating bubble pass cleanly through to the underlying TV application.
+     * Confine touchable IME insets strictly to [bubbleCardView] in the middle of the screen,
+     * keeping the underlying TV app full-size and click-through outside the centered keyboard card.
      */
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         val card = bubbleCardView ?: return
+        val decorHeight = window?.window?.decorView?.height ?: 0
         if (card.width > 0 && card.height > 0) {
             val loc = IntArray(2)
             card.getLocationInWindow(loc)
-            outInsets.visibleTopInsets = loc[1]
-            outInsets.contentTopInsets = loc[1]
+            if (decorHeight > 0) {
+                outInsets.contentTopInsets = decorHeight
+                outInsets.visibleTopInsets = decorHeight
+            } else {
+                outInsets.contentTopInsets = loc[1]
+                outInsets.visibleTopInsets = loc[1]
+            }
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
             outInsets.touchableRegion.set(
                 loc[0],
@@ -144,10 +158,6 @@ class AuraTvInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * Handles physical hardware keyboard typing on the TV (USB or Bluetooth keyboard)
-     * when Aura is set as the default keyboard.
-     */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (event == null) return super.onKeyDown(keyCode, event)
 
@@ -177,255 +187,504 @@ class AuraTvInputMethodService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        miniLetterButtons.clear()
+        dynamicKeys.clear()
+        val dm = resources.displayMetrics
+        val density = dm.density
+        val cardWidthPx = (430f * density).toInt().coerceAtMost((dm.widthPixels * 0.92f).toInt())
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            setPadding(0, 0, 0, 16)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
 
-        val bubbleCard = LinearLayout(this).apply {
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E60D172A"))
-                cornerRadius = 24f
-                setStroke(2, Color.parseColor("#00E5FF"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#EC180E07"),
+                    Color.parseColor("#EC100804")
+                )
+            ).apply {
+                cornerRadius = dpF(18f)
+                setStroke(dp(1.5f), Color.parseColor("#FF7A00"))
             }
-            setPadding(16, 10, 16, 12)
-            elevation = 16f
-
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            elevation = dpF(18f)
             layoutParams = FrameLayout.LayoutParams(
+                cardWidthPx,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+                Gravity.CENTER
             )
         }
-        bubbleCardView = bubbleCard
+        bubbleCardView = card
 
         // ========================================================
-        // ROW 1: COMPACT BUBBLE BAR (Default View - ~48dp tall)
+        // TOP SUGGESTION PILLS (@gmail.com, @ymail.com, @hotmail.com) + Close
         // ========================================================
-        val bubbleBar = LinearLayout(this).apply {
+        val pillRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(8)) }
+        }
+
+        val domains = listOf("@gmail.com", "@ymail.com", "@hotmail.com")
+        for (domain in domains) {
+            pillRow.addView(createDomainPill(domain))
+        }
+        pillRow.addView(createClosePill())
+        card.addView(pillRow)
+
+        // ========================================================
+        // ROW 1: q¹ w² e³ r⁴ t⁵ y⁶ u⁷ i⁸ o⁹ p⁰
+        // ========================================================
+        val row1Specs = listOf(
+            Triple("Q", "1", "1"),
+            Triple("W", "2", "2"),
+            Triple("E", "3", "3"),
+            Triple("R", "4", "4"),
+            Triple("T", "5", "5"),
+            Triple("Y", "6", "6"),
+            Triple("U", "7", "7"),
+            Triple("I", "8", "8"),
+            Triple("O", "9", "9"),
+            Triple("P", "0", "0")
+        )
+        val row1Layout = createKeyRowLayout(bottomMarginDp = 5)
+        for ((alpha, sup, sym) in row1Specs) {
+            row1Layout.addView(
+                createGridKey(
+                    alphaChar = alpha,
+                    supDigit = sup,
+                    symChar = sym,
+                    isLetter = true,
+                    weight = 1f
+                )
+            )
+        }
+        card.addView(row1Layout)
+
+        // ========================================================
+        // ROW 2: a s d f g h j k l @
+        // ========================================================
+        val row2Specs = listOf(
+            "A" to "!",
+            "S" to "@",
+            "D" to "#",
+            "F" to "$",
+            "G" to "%",
+            "H" to "^",
+            "J" to "&",
+            "K" to "*",
+            "L" to "(",
+            "@" to ")"
+        )
+        val row2Layout = createKeyRowLayout(bottomMarginDp = 5)
+        for ((alpha, sym) in row2Specs) {
+            row2Layout.addView(
+                createGridKey(
+                    alphaChar = alpha,
+                    supDigit = null,
+                    symChar = sym,
+                    isLetter = alpha[0].isLetter(),
+                    weight = 1f
+                )
+            )
+        }
+        card.addView(row2Layout)
+
+        // ========================================================
+        // ROW 3: ⇧  z x c v b n m  .  ⌫
+        // ========================================================
+        val row3Layout = createKeyRowLayout(bottomMarginDp = 5)
+
+        val shiftCell = createStaticKey(
+            label = if (isShift) "⇪" else "⇧",
+            isSpecial = true,
+            isPrimary = false,
+            weight = 1f
+        ) {
+            toggleShiftState()
+        }
+        shiftTextView = shiftCell.second
+        row3Layout.addView(shiftCell.first)
+
+        val row3Specs = listOf(
+            "Z" to "+",
+            "X" to "=",
+            "C" to "[",
+            "V" to "]",
+            "B" to ":",
+            "N" to ";",
+            "M" to "\"",
+            "." to "/"
+        )
+        for ((alpha, sym) in row3Specs) {
+            row3Layout.addView(
+                createGridKey(
+                    alphaChar = alpha,
+                    supDigit = null,
+                    symChar = sym,
+                    isLetter = alpha[0].isLetter(),
+                    weight = 1f
+                )
             )
         }
 
-        // Capsule Badge: Cyan dot + "AURA BUBBLE"
-        val badge = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(10, 6, 12, 6)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#142238"))
-                cornerRadius = 16f
-                setStroke(1, Color.parseColor("#00E5FF"))
-            }
-            val dot = View(this@AuraTvInputMethodService).apply {
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#00E5FF"))
-                    shape = GradientDrawable.OVAL
-                }
-                layoutParams = LinearLayout.LayoutParams(10, 10).apply {
-                    setMargins(0, 0, 8, 0)
-                }
-            }
-            addView(dot)
-            val lbl = TextView(this@AuraTvInputMethodService).apply {
-                text = "AURA BUBBLE"
-                setTextColor(Color.parseColor("#00E5FF"))
-                textSize = 12f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                letterSpacing = 0.05f
-            }
-            addView(lbl)
-        }
-        bubbleBar.addView(badge)
-
-        // ⌫ DEL Key
-        bubbleBar.addView(createMiniKey("⌫ DEL", widthDp = 64) {
-            currentInputConnection?.deleteSurroundingText(1, 0)
-        })
-
-        // ␣ SPACE Key
-        bubbleBar.addView(createMiniKey("SPACE ␣", widthDp = 84) {
-            currentInputConnection?.commitText(" ", 1)
-        })
-
-        // ✕ CLEAR Key
-        bubbleBar.addView(createMiniKey("✕ CLR", widthDp = 60) {
-            val ic = currentInputConnection
-            if (ic != null) {
-                val selectedAll = ic.performContextMenuAction(android.R.id.selectAll)
-                if (selectedAll) {
-                    ic.commitText("", 1)
-                } else {
-                    ic.deleteSurroundingText(1000, 1000)
-                }
-            }
-        })
-
-        // ⏎ GO / ENTER (Primary Cyan Button)
-        bubbleBar.addView(createMiniKey("⏎ GO", isPrimary = true, widthDp = 76) {
-            sendEnterFromOverlay()
-            requestHideSelf(0)
-        })
-
-        // 🗚 KEYS Toggle (reveals/hides compact mini keyboard)
-        toggleKeysBtn = createMiniKey("🗚 KEYS", isAccent = true, widthDp = 72) {
-            toggleMiniKeys()
-        }
-        bubbleBar.addView(toggleKeysBtn)
-
-        // ✕ HIDE Key
-        bubbleBar.addView(createMiniKey("✕ HIDE", widthDp = 64) {
-            requestHideSelf(0)
-        })
-
-        bubbleCard.addView(bubbleBar)
+        row3Layout.addView(
+            createStaticKey(
+                label = "⌫",
+                isSpecial = true,
+                isPrimary = false,
+                weight = 1f
+            ) {
+                currentInputConnection?.deleteSurroundingText(1, 0)
+            }.first
+        )
+        card.addView(row3Layout)
 
         // ========================================================
-        // ROW 2 & 3: COMPACT MINI ALPHANUMERIC KEYS (Collapsible)
+        // ROW 4: 123? | ◀ | ▶ | [ ␣ ] | - | _ | [ ➔ ]
         // ========================================================
-        miniKeysContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (isMiniKeysVisible) View.VISIBLE else View.GONE
-            setPadding(0, 8, 0, 0)
-        }
+        val row4Layout = createKeyRowLayout(bottomMarginDp = 0)
 
-        // Mini Row 1: Numbers & top row
-        val miniRow1 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
-        val miniLayout1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        val modeCell = createStaticKey(
+            label = if (isSymbolsMode) "ABC" else "123?",
+            isSpecial = true,
+            isPrimary = false,
+            weight = 1.25f,
+            textSizeSp = 11f
+        ) {
+            toggleSymbolsMode()
         }
-        for (k in miniRow1) {
-            val initialLabel = if (k[0].isLetter() && !isShift) k.lowercase() else k
-            val btn = createMiniKey(initialLabel, widthDp = 30, heightDp = 32, textSizeSp = 11f) {
-                val c = if (isShift) k.uppercase() else k.lowercase()
-                currentInputConnection?.commitText(c, 1)
-            }
-            if (k[0].isLetter()) {
-                miniLetterButtons.add(k to btn)
-            }
-            miniLayout1.addView(btn)
-        }
-        miniKeysContainer?.addView(miniLayout1)
+        modeToggleTextView = modeCell.second
+        row4Layout.addView(modeCell.first)
 
-        // Mini Row 2: Shift + Letters & common symbols
-        val miniRow2 = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M", ".", "@", "/")
-        val miniLayout2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, 4, 0, 0)
-        }
-        shiftBtn = createMiniKey("⇧", isAccent = isShift, widthDp = 34, heightDp = 32, textSizeSp = 12f) {
-            toggleShiftState()
-        }
-        miniLayout2.addView(shiftBtn)
+        row4Layout.addView(
+            createStaticKey(label = "◀", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 12f) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+            }.first
+        )
 
-        for (k in miniRow2) {
-            val initialLabel = if (k[0].isLetter() && !isShift) k.lowercase() else k
-            val btn = createMiniKey(initialLabel, widthDp = 30, heightDp = 32, textSizeSp = 11f) {
-                val c = if (isShift) k.uppercase() else k.lowercase()
-                currentInputConnection?.commitText(c, 1)
-            }
-            if (k[0].isLetter()) {
-                miniLetterButtons.add(k to btn)
-            }
-            miniLayout2.addView(btn)
-        }
-        miniKeysContainer?.addView(miniLayout2)
+        row4Layout.addView(
+            createStaticKey(label = "▶", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 12f) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+            }.first
+        )
 
-        bubbleCard.addView(miniKeysContainer)
+        row4Layout.addView(
+            createStaticKey(label = "␣", isSpecial = false, isPrimary = false, weight = 2.8f, textSizeSp = 14f) {
+                currentInputConnection?.commitText(" ", 1)
+            }.first
+        )
 
-        root.addView(bubbleCard)
+        row4Layout.addView(
+            createStaticKey(label = "-", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 14f) {
+                currentInputConnection?.commitText("-", 1)
+            }.first
+        )
+
+        row4Layout.addView(
+            createStaticKey(label = "_", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 14f) {
+                currentInputConnection?.commitText("_", 1)
+            }.first
+        )
+
+        row4Layout.addView(
+            createStaticKey(label = "➔", isSpecial = false, isPrimary = true, weight = 1.85f, textSizeSp = 15f) {
+                sendEnterFromOverlay()
+                requestHideSelf(0)
+            }.first
+        )
+
+        card.addView(row4Layout)
+        root.addView(card)
         return root
     }
 
-    private fun toggleMiniKeys() {
-        isMiniKeysVisible = !isMiniKeysVisible
-        miniKeysContainer?.visibility = if (isMiniKeysVisible) View.VISIBLE else View.GONE
-        toggleKeysBtn?.text = if (isMiniKeysVisible) "▲ LESS" else "🗚 KEYS"
+    private fun createKeyRowLayout(bottomMarginDp: Int): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 0, dp(bottomMarginDp))
+            }
+        }
+    }
+
+    private fun createDomainPill(domain: String): TextView {
+        val normalBg = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#2D1B10"), Color.parseColor("#1F120A"))
+        ).apply {
+            cornerRadius = dpF(14f)
+            setStroke(dp(1f), Color.parseColor("#52301C"))
+        }
+        val focusedBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#FF7A00"), Color.parseColor("#FFB300"))
+        ).apply {
+            cornerRadius = dpF(14f)
+            setStroke(dp(1.5f), Color.parseColor("#FFF8F3"))
+        }
+
+        return TextView(this).apply {
+            text = domain
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#FFF8F3"))
+            background = normalBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            setOnFocusChangeListener { _, hasFocus ->
+                background = if (hasFocus) focusedBg else normalBg
+                setTextColor(Color.parseColor(if (hasFocus) "#140B06" else "#FFF8F3"))
+            }
+            setOnClickListener {
+                currentInputConnection?.commitText(domain, 1)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            }
+        }
+    }
+
+    private fun createClosePill(): TextView {
+        val normalBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#2C190E"))
+            cornerRadius = dpF(14f)
+            setStroke(dp(1f), Color.parseColor("#52301C"))
+        }
+        val focusedBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#EF4444"))
+            cornerRadius = dpF(14f)
+            setStroke(dp(1.5f), Color.parseColor("#FFF8F3"))
+        }
+        return TextView(this).apply {
+            text = "✕"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#FFB300"))
+            background = normalBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setOnFocusChangeListener { _, hasFocus ->
+                background = if (hasFocus) focusedBg else normalBg
+                setTextColor(Color.parseColor("#FFF8F3"))
+            }
+            setOnClickListener {
+                requestHideSelf(0)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(28)).apply {
+                setMargins(dp(3), 0, dp(2), 0)
+            }
+        }
+    }
+
+    private fun createGridKey(
+        alphaChar: String,
+        supDigit: String?,
+        symChar: String,
+        isLetter: Boolean,
+        weight: Float
+    ): FrameLayout {
+        val normalBg = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#2E1C11"), Color.parseColor("#20120A"))
+        ).apply {
+            cornerRadius = dpF(8f)
+            setStroke(dp(1f), Color.parseColor("#4A2B18"))
+        }
+        val focusedBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#FFF8F3"), Color.parseColor("#FFE4CC"))
+        ).apply {
+            cornerRadius = dpF(8f)
+            setStroke(dp(2f), Color.parseColor("#FF4D00"))
+        }
+
+        val container = FrameLayout(this).apply {
+            background = normalBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), weight).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            }
+        }
+
+        val mainText = TextView(this).apply {
+            text = computeDisplayLabel(alphaChar, symChar, isLetter)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#FFF8F3"))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+        container.addView(mainText)
+
+        var supView: TextView? = null
+        if (supDigit != null) {
+            supView = TextView(this).apply {
+                text = supDigit
+                textSize = 8f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#9C7B65"))
+                visibility = if (isSymbolsMode) View.GONE else View.VISIBLE
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.END
+                ).apply { setMargins(0, dp(1), dp(2), 0) }
+            }
+            container.addView(supView)
+        }
+
+        container.setOnFocusChangeListener { _, hasFocus ->
+            container.background = if (hasFocus) focusedBg else normalBg
+            mainText.setTextColor(Color.parseColor(if (hasFocus) "#140B06" else "#FFF8F3"))
+            supView?.setTextColor(Color.parseColor(if (hasFocus) "#EA580C" else "#9C7B65"))
+        }
+
+        container.setOnClickListener {
+            val outText = computeDisplayLabel(alphaChar, symChar, isLetter)
+            currentInputConnection?.commitText(outText, 1)
+        }
+
+        dynamicKeys.add(KeyHolder(container, mainText, supView, alphaChar, symChar, isLetter))
+        return container
+    }
+
+    private fun createStaticKey(
+        label: String,
+        isSpecial: Boolean,
+        isPrimary: Boolean,
+        weight: Float,
+        textSizeSp: Float = 14f,
+        onClick: () -> Unit
+    ): Pair<FrameLayout, TextView> {
+        val normalBg = when {
+            isPrimary -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#FF4D00"), Color.parseColor("#FFB300"))
+            ).apply {
+                cornerRadius = dpF(8f)
+                setStroke(dp(1f), Color.parseColor("#FFB300"))
+            }
+            isSpecial -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#3A2012"), Color.parseColor("#27150C"))
+            ).apply {
+                cornerRadius = dpF(8f)
+                setStroke(dp(1f), Color.parseColor("#4A2B18"))
+            }
+            else -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#2E1C11"), Color.parseColor("#20120A"))
+            ).apply {
+                cornerRadius = dpF(8f)
+                setStroke(dp(1f), Color.parseColor("#4A2B18"))
+            }
+        }
+
+        val focusedBg = if (isPrimary) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#FFF8F3"), Color.parseColor("#FFB300"))
+            ).apply {
+                cornerRadius = dpF(8f)
+                setStroke(dp(2f), Color.parseColor("#FF4D00"))
+            }
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#FFF8F3"), Color.parseColor("#FFE4CC"))
+            ).apply {
+                cornerRadius = dpF(8f)
+                setStroke(dp(2f), Color.parseColor("#FF4D00"))
+            }
+        }
+
+        val container = FrameLayout(this).apply {
+            background = normalBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), weight).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            }
+        }
+
+        val normalColor = if (isPrimary) Color.parseColor("#120A06") else Color.parseColor("#FFF8F3")
+        val textView = TextView(this).apply {
+            text = label
+            textSize = textSizeSp
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(normalColor)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+        container.addView(textView)
+
+        container.setOnFocusChangeListener { _, hasFocus ->
+            container.background = if (hasFocus) focusedBg else normalBg
+            textView.setTextColor(if (hasFocus) Color.parseColor("#140B06") else normalColor)
+        }
+
+        container.setOnClickListener { onClick() }
+        return container to textView
+    }
+
+    private fun computeDisplayLabel(alphaChar: String, symChar: String, isLetter: Boolean): String {
+        if (isSymbolsMode) return symChar
+        if (!isLetter) return alphaChar
+        return if (isShift) alphaChar.uppercase() else alphaChar.lowercase()
+    }
+
+    private fun refreshAllDynamicKeys() {
+        for (holder in dynamicKeys) {
+            holder.mainLabel.text = computeDisplayLabel(holder.alphaChar, holder.symChar, holder.isLetter)
+            holder.supLabel?.visibility = if (isSymbolsMode) View.GONE else View.VISIBLE
+        }
     }
 
     private fun toggleShiftState() {
         isShift = !isShift
-        shiftBtn?.text = if (isShift) "⇪" else "⇧"
-        for ((raw, btn) in miniLetterButtons) {
-            btn.text = if (isShift) raw.uppercase() else raw.lowercase()
-        }
+        shiftTextView?.text = if (isShift) "⇪" else "⇧"
+        refreshAllDynamicKeys()
     }
 
-    private fun createMiniKey(
-        label: String,
-        isPrimary: Boolean = false,
-        isAccent: Boolean = false,
-        widthDp: Int = 56,
-        heightDp: Int = 38,
-        textSizeSp: Float = 12f,
-        onClick: () -> Unit
-    ): Button {
-        val density = resources.displayMetrics.density
-        val wPx = (widthDp * density).toInt()
-        val hPx = (heightDp * density).toInt()
-
-        return Button(this).apply {
-            text = label
-            textSize = textSizeSp
-            isFocusable = true
-            isFocusableInTouchMode = true
-            isClickable = true
-            isAllCaps = false
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-
-            val normalBgColor = when {
-                isPrimary -> Color.parseColor("#00E5FF")
-                isAccent -> Color.parseColor("#1B2A4A")
-                else -> Color.parseColor("#16233B")
-            }
-            val textColor = when {
-                isPrimary -> Color.parseColor("#0A0F1D")
-                isAccent -> Color.parseColor("#00E5FF")
-                else -> Color.parseColor("#F1F5F9")
-            }
-            setTextColor(textColor)
-
-            val normalBg = GradientDrawable().apply {
-                setColor(normalBgColor)
-                cornerRadius = 14f
-                setStroke(1, Color.parseColor(if (isPrimary) "#00E5FF" else "#2C3E5B"))
-            }
-            val focusedBg = GradientDrawable().apply {
-                setColor(Color.parseColor(if (isPrimary) "#33EBFF" else "#00B4D8"))
-                cornerRadius = 14f
-                setStroke(3, Color.parseColor("#00E5FF"))
-            }
-
-            background = normalBg
-            setOnFocusChangeListener { _, hasFocus ->
-                background = if (hasFocus) focusedBg else normalBg
-                if (hasFocus && !isPrimary) {
-                    setTextColor(Color.parseColor("#0A0F1D"))
-                } else if (!hasFocus && !isPrimary) {
-                    setTextColor(textColor)
-                }
-            }
-
-            setOnClickListener {
-                onClick()
-            }
-
-            layoutParams = LinearLayout.LayoutParams(wPx, hPx).apply {
-                setMargins(3, 2, 3, 2)
-            }
-        }
+    private fun toggleSymbolsMode() {
+        isSymbolsMode = !isSymbolsMode
+        modeToggleTextView?.text = if (isSymbolsMode) "ABC" else "123?"
+        refreshAllDynamicKeys()
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+    private fun dpF(value: Float): Float = value * resources.displayMetrics.density
 }

@@ -88,15 +88,21 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AuraAccessibilityService
 import com.example.keyboard.FloatingKeyboardState
 import com.example.keyboard.KeyboardMoveDirection
+import com.example.ui.theme.AuraAccentBorderGradient
 import com.example.ui.theme.AuraCardDark
 import com.example.ui.theme.AuraCyanDim
 import com.example.ui.theme.AuraCyanGlow
 import com.example.ui.theme.AuraCyanNeon
 import com.example.ui.theme.AuraDarkBg
 import com.example.ui.theme.AuraGlass90
+import com.example.ui.theme.AuraGlassTileAccentGradient
+import com.example.ui.theme.AuraGlassTileIdleGradient
 import com.example.ui.theme.AuraGreen
 import com.example.ui.theme.AuraKeyBg
 import com.example.ui.theme.AuraKeyHover
+import com.example.ui.theme.AuraOrangeGold
+import com.example.ui.theme.AuraOrangeHot
+import com.example.ui.theme.AuraPrimaryGradient
 import com.example.ui.theme.AuraRed
 import com.example.ui.theme.AuraTextMuted
 import com.example.ui.theme.AuraTextPrimary
@@ -368,10 +374,10 @@ fun DynamicCapsuleBubble(
             onClick = onToggleCollapsed,
             interactionSource = interactionSource,
             shape = CircleShape,
-            color = Color(0xFF0A0F1D).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
+            color = Color(0xFF140B06).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
             border = BorderStroke(
                 width = if (isFocused || isHovered || gestureFeedback != null) 2.5.dp else 1.5.dp,
-                brush = Brush.linearGradient(listOf(AuraCyanNeon, AuraCyanDim))
+                brush = AuraPrimaryGradient
             ),
             shadowElevation = if (isFocused || isHovered) 16.dp else 8.dp,
             modifier = Modifier
@@ -396,22 +402,29 @@ fun DynamicCapsuleBubble(
                         .padding(8.dp)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(AuraCyanNeon.copy(alpha = pulseAlpha))
+                        .background(AuraOrangeGold.copy(alpha = pulseAlpha))
                 )
             }
         }
         return
     }
 
+    val idleBorderBrush = remember {
+        Brush.horizontalGradient(listOf(AuraOrangeHot.copy(alpha = 0.75f), AuraOrangeGold.copy(alpha = 0.45f)))
+    }
+    val activeBorderBrush = remember {
+        Brush.horizontalGradient(listOf(AuraOrangeHot, AuraOrangeGold, Color.White, AuraOrangeGold))
+    }
+
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = Color(0xFF0A0F1D).copy(alpha = bubbleOpacity.coerceIn(0.2f, 1f)), // Configurable opacity
+        color = Color(0xFF140B06).copy(alpha = bubbleOpacity.coerceIn(0.2f, 1f)), // Configurable opacity
         border = BorderStroke(
             width = if (isFocused || isHovered || gestureFeedback != null) 2.5.dp else 1.5.dp,
             brush = if (isFocused || isHovered || gestureFeedback != null) {
-                Brush.horizontalGradient(listOf(AuraCyanNeon, Color.White, AuraCyanNeon))
+                activeBorderBrush
             } else {
-                Brush.horizontalGradient(listOf(AuraCyanDim, AuraCyanGlow))
+                idleBorderBrush
             }
         ),
         shadowElevation = if (isFocused || isHovered || gestureFeedback != null) 16.dp else 8.dp,
@@ -526,10 +539,10 @@ fun DynamicCapsuleBubble(
                 onClick = onOpenKeyboard,
                 interactionSource = kbInteraction,
                 shape = CircleShape,
-                color = if (isKbFocused || isKbHovered) AuraCyanNeon else Color(0xFF16233B),
+                color = if (isKbFocused || isKbHovered) AuraCyanNeon else Color(0xFF28170E),
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isKbFocused || isKbHovered) Color.White else AuraCyanDim.copy(alpha = 0.5f)
+                    color = if (isKbFocused || isKbHovered) Color.White else AuraCyanDim.copy(alpha = 0.55f)
                 ),
                 modifier = Modifier
                     .size(34.dp)
@@ -561,10 +574,10 @@ fun DynamicCapsuleBubble(
                 onClick = onHomeAction,
                 interactionSource = homeInteraction,
                 shape = CircleShape,
-                color = if (isHomeFocused || isHomeHovered) AuraCyanNeon else Color(0xFF16233B),
+                color = if (isHomeFocused || isHomeHovered) AuraCyanNeon else Color(0xFF28170E),
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isHomeFocused || isHomeHovered) Color.White else AuraCyanDim.copy(alpha = 0.5f)
+                    color = if (isHomeFocused || isHomeHovered) Color.White else AuraCyanDim.copy(alpha = 0.55f)
                 ),
                 modifier = Modifier
                     .size(34.dp)
@@ -595,7 +608,7 @@ fun DynamicCapsuleBubble(
                 onClick = onToggleCollapsed,
                 interactionSource = collapseInteraction,
                 shape = CircleShape,
-                color = if (isCollapseFocused || isCollapseHovered) AuraCyanNeon else Color(0xFF16233B),
+                color = if (isCollapseFocused || isCollapseHovered) AuraCyanNeon else Color(0xFF28170E),
                 border = BorderStroke(
                     width = 1.dp,
                     color = if (isCollapseFocused || isCollapseHovered) Color.White else AuraCyanDim.copy(alpha = 0.5f)
@@ -671,13 +684,13 @@ fun ExpandedRemotePanel(
 
     val panelBorderBrush = remember {
         Brush.linearGradient(
-            listOf(AuraCyanNeon.copy(alpha = 0.85f), AuraCyanDim.copy(alpha = 0.35f), AuraCyanNeon.copy(alpha = 0.7f))
+            listOf(AuraOrangeHot.copy(alpha = 0.9f), AuraOrangeGold.copy(alpha = 0.65f), AuraCyanNeon.copy(alpha = 0.85f))
         )
     }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = Color(0xFF0B1222).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
+        color = Color(0xFF140B06).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
         border = BorderStroke(
             width = 1.5.dp,
             brush = panelBorderBrush
@@ -704,7 +717,7 @@ fun ExpandedRemotePanel(
                         .width(34.dp)
                         .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(AuraCyanDim.copy(alpha = 0.55f))
+                        .background(AuraPrimaryGradient)
                         .testTag("expanded_panel_drag_handle")
                 )
             }
@@ -903,9 +916,9 @@ fun AuraPremiumLogoTile(
     val isHighlighted = isFocused || isHovered
     val bgBrush = remember(isHighlighted, isAccent) {
         when {
-            isHighlighted -> Brush.linearGradient(listOf(AuraCyanNeon, Color(0xFF38BDF8)))
-            isAccent -> Brush.linearGradient(listOf(Color(0xFF132D46), Color(0xFF0E1D33)))
-            else -> Brush.linearGradient(listOf(Color(0xFF172136), Color(0xFF101829)))
+            isHighlighted -> AuraPrimaryGradient
+            isAccent -> AuraGlassTileAccentGradient
+            else -> AuraGlassTileIdleGradient
         }
     }
 
@@ -997,15 +1010,18 @@ fun TvRemoteButton(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val bgColor = when {
-        isFocused || isHovered -> if (isAccent) AuraCyanNeon else AuraCyanDim
-        isAccent -> AuraCyanNeon
-        isSecondary -> AuraCardDark
-        else -> AuraKeyBg
+    val isHighlighted = isFocused || isHovered
+    val bgBrush = remember(isHighlighted, isAccent, isSecondary) {
+        when {
+            isHighlighted -> AuraPrimaryGradient
+            isAccent -> AuraPrimaryGradient
+            isSecondary -> AuraGlassTileIdleGradient
+            else -> AuraGlassTileAccentGradient
+        }
     }
 
     val contentColor = when {
-        isFocused || isHovered -> AuraDarkBg
+        isHighlighted -> AuraDarkBg
         isAccent -> AuraDarkBg
         else -> AuraTextPrimary
     }
@@ -1014,12 +1030,12 @@ fun TvRemoteButton(
         onClick = onClick,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(14.dp),
-        color = bgColor,
+        color = Color.Transparent,
         border = BorderStroke(
-            width = if (isFocused || isHovered) 3.dp else 1.dp,
-            color = if (isFocused || isHovered) AuraCyanNeon else AuraCyanDim.copy(alpha = 0.4f)
+            width = if (isHighlighted) 2.5.dp else 1.dp,
+            color = if (isHighlighted) Color.White else if (isAccent) AuraOrangeGold.copy(alpha = 0.7f) else AuraCyanDim.copy(alpha = 0.45f)
         ),
-        shadowElevation = if (isFocused || isHovered) 12.dp else 4.dp,
+        shadowElevation = if (isHighlighted) 12.dp else 4.dp,
         modifier = modifier
             .testTag(testTag)
             .focusable(interactionSource = interactionSource)
@@ -1028,7 +1044,10 @@ fun TvRemoteButton(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 12.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgBrush)
+                .padding(horizontal = 12.dp)
         ) {
             if (icon != null) {
                 Icon(
@@ -1069,7 +1088,7 @@ fun TvKey(
 
     val normalBg = when {
         isAccent -> AuraCyanNeon
-        isSpecial -> Color(0xFF24334C)
+        isSpecial -> Color(0xFF362014)
         else -> AuraKeyBg
     }
 
@@ -1092,7 +1111,7 @@ fun TvKey(
         color = if (isFocused || isHovered) activeBg else normalBg,
         border = BorderStroke(
             width = if (isFocused || isHovered) 2.5.dp else 1.dp,
-            color = if (isFocused || isHovered) AuraCyanNeon else Color(0xFF2C3E5B)
+            color = if (isFocused || isHovered) AuraOrangeGold else Color(0xFF52301C)
         ),
         shadowElevation = if (isFocused || isHovered) 8.dp else 2.dp,
         modifier = modifier
