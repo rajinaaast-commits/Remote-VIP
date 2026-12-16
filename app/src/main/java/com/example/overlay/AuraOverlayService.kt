@@ -540,8 +540,8 @@ class AuraOverlayService : Service() {
     private fun computeCenteredKeyboardCoordinates(): Pair<Int, Int> {
         val dm = resources.displayMetrics
         val density = dm.density
-        val kbWidthPx = (430f * density).toInt().coerceAtMost((dm.widthPixels * 0.92f).toInt())
-        val kbHeightPx = (290f * density).toInt().coerceAtMost((dm.heightPixels * 0.85f).toInt())
+        val kbWidthPx = (456f * density).toInt().coerceAtMost((dm.widthPixels * 0.94f).toInt())
+        val kbHeightPx = (335f * density).toInt().coerceAtMost((dm.heightPixels * 0.88f).toInt())
         val centerX = ((dm.widthPixels - kbWidthPx) / 2).coerceAtLeast(12)
         val centerY = ((dm.heightPixels - kbHeightPx) / 2).coerceAtLeast(12)
         return centerX to centerY

@@ -20,12 +20,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,39 +78,24 @@ import com.example.ui.theme.AuraTextMuted
 import com.example.ui.theme.AuraTextPrimary
 import com.example.ui.theme.AuraTextSecondary
 
-private val QwertySuperscriptRow = listOf(
-    "Q" to "1",
-    "W" to "2",
-    "E" to "3",
-    "R" to "4",
-    "T" to "5",
-    "Y" to "6",
-    "U" to "7",
-    "I" to "8",
-    "O" to "9",
-    "P" to "0"
-)
-
-private val MiddleRowKeys = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L", "@")
-private val BottomLetters = listOf("Z", "X", "C", "V", "B", "N", "M")
+private val GboardNumberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+private val GboardQwertyRow = listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P")
+private val GboardAsdfRow = listOf("A", "S", "D", "F", "G", "H", "J", "K", "L", "@")
+private val GboardZxcvRow = listOf("Z", "X", "C", "V", "B", "N", "M")
 
 /**
- * Compact Android TV Floating Keyboard modeled on the centered TV default keyboard layout,
- * styled with the Aura Orange + Amber Gold Premium Gradient theme.
+ * Gboard-Style Centered Floating Keyboard for Android TV & Mouse,
+ * styled with the Aura Orange + Amber Gold Premium Gradient aesthetic.
  *
- * Layout:
- * - Slim top utility & live input strip
- * - Quick email-domain pills (@gmail.com, @ymail.com, @hotmail.com)
- * - Row 1: q¹ w² e³ r⁴ t⁵ y⁶ u⁷ i⁸ o⁹ p⁰
- * - Row 2: a s d f g h j k l @
- * - Row 3: ⇧ z x c v b n m . ⌫
- * - Row 4: 123?  ◀  ▶  [   ␣   ]  -  _  [ ➔ ]
+ * All keys (1-0, full A-Z, Shift, Backspace, ?123 symbols, comma, period, cursor arrows,
+ * Spacebar, and Enter) are proportionally weighted inside a 450dp centered card so
+ * zero keys ever clip off-screen.
  */
 @Composable
 fun FloatingKeyboardScreen(
     keyboardState: FloatingKeyboardState,
     secondsRemaining: Int = 30,
-    panelOpacity: Float = 0.90f,
+    panelOpacity: Float = 0.92f,
     onInteraction: () -> Unit = {},
     onBackToPanel: () -> Unit = {},
     onCloseKeyboard: () -> Unit = {},
@@ -186,7 +171,8 @@ fun FloatingKeyboardScreen(
         border = BorderStroke(1.5.dp, AuraAccentBorderGradient),
         shadowElevation = 24.dp,
         modifier = modifier
-            .width(430.dp)
+            .widthIn(max = 456.dp)
+            .fillMaxWidth(0.95f)
             .wrapContentHeight()
             .testTag("floating_keyboard_screen_container")
             .shadow(16.dp, RoundedCornerShape(20.dp))
@@ -199,7 +185,7 @@ fun FloatingKeyboardScreen(
             // ==========================================
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 IconButton(
@@ -336,7 +322,14 @@ fun FloatingKeyboardScreen(
                     }
                 }
 
-                // Compact utility actions (Center, Clear, Home, Close)
+                KeyboardChipAction(
+                    label = "PASTE",
+                    onClick = {
+                        onInteraction()
+                        keyboardState.pasteFromClipboard(context)
+                    },
+                    testTag = "kb_btn_paste"
+                )
                 KeyboardChipAction(
                     label = "CLR",
                     onClick = {
@@ -375,17 +368,17 @@ fun FloatingKeyboardScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(5.dp))
 
             // ==========================================================
-            // TOP QUICK-SUGGESTION PILLS (@gmail.com, @ymail.com, @hotmail.com)
+            // GBOARD QUICK SUGGESTION PILLS (@gmail.com, @ymail.com, @hotmail.com)
             // ==========================================================
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 4.dp)
             ) {
                 KeyboardDomainPill(
                     text = "@gmail.com",
@@ -416,22 +409,41 @@ fun FloatingKeyboardScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // ==========================================================
-            // 4-ROW COMPACT TV KEYBOARD GRID (Matches Reference Screenshot)
+            // GBOARD ROW 1: FULL NUMBERS ROW (1 2 3 4 5 6 7 8 9 0)
             // ==========================================================
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (num in GboardNumberRow) {
+                    KeyboardKeyButton(
+                        label = num,
+                        isSmall = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onInteraction()
+                            keyboardState.insertText(num)
+                        },
+                        testTag = "key_$num"
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
             if (!keyboardState.isSymbolsMode) {
-                // ROW 1: q¹ w² e³ r⁴ t⁵ y⁶ u⁷ i⁸ o⁹ p⁰
+                // GBOARD ROW 2: Q W E R T Y U I O P
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    for ((letter, digit) in QwertySuperscriptRow) {
+                    for (letter in GboardQwertyRow) {
                         val displayChar = if (keyboardState.isShifted) letter.uppercase() else letter.lowercase()
                         KeyboardKeyButton(
                             label = displayChar,
-                            superscript = digit,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 onInteraction()
@@ -442,14 +454,14 @@ fun FloatingKeyboardScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                // ROW 2: a s d f g h j k l @
+                // GBOARD ROW 3: A S D F G H J K L @
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    for (keyChar in MiddleRowKeys) {
+                    for (keyChar in GboardAsdfRow) {
                         val isLetter = keyChar[0].isLetter()
                         val displayChar = if (isLetter) {
                             if (keyboardState.isShifted) keyChar.uppercase() else keyChar.lowercase()
@@ -472,9 +484,9 @@ fun FloatingKeyboardScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                // ROW 3: ⇧  z x c v b n m  .  ⌫
+                // GBOARD ROW 4: ⇧ Z X C V B N M ⌫
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -483,7 +495,7 @@ fun FloatingKeyboardScreen(
                         label = if (keyboardState.isShifted) "⇪" else "⇧",
                         isSpecial = true,
                         isAccent = keyboardState.isShifted,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1.45f),
                         onClick = {
                             onInteraction()
                             keyboardState.toggleShift()
@@ -491,7 +503,7 @@ fun FloatingKeyboardScreen(
                         testTag = "key_shift"
                     )
 
-                    for (letter in BottomLetters) {
+                    for (letter in GboardZxcvRow) {
                         val displayChar = if (keyboardState.isShifted) letter.uppercase() else letter.lowercase()
                         KeyboardKeyButton(
                             label = displayChar,
@@ -505,19 +517,9 @@ fun FloatingKeyboardScreen(
                     }
 
                     KeyboardKeyButton(
-                        label = ".",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onInteraction()
-                            keyboardState.insertText(".")
-                        },
-                        testTag = "key_dot"
-                    )
-
-                    KeyboardKeyButton(
                         label = "⌫",
                         isSpecial = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1.55f),
                         onClick = {
                             onInteraction()
                             keyboardState.deleteBackward()
@@ -526,28 +528,28 @@ fun FloatingKeyboardScreen(
                     )
                 }
             } else {
-                // SYMBOLS & NUMBERS MODE (123?)
-                val symNumRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+                // GBOARD SYMBOLS PAGE (?123)
+                val symRow1 = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    for (num in symNumRow) {
+                    for (sym in symRow1) {
                         KeyboardKeyButton(
-                            label = num,
+                            label = sym,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 onInteraction()
-                                keyboardState.insertText(num)
+                                keyboardState.insertText(sym)
                             },
-                            testTag = "key_$num"
+                            testTag = "key_sym_$sym"
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                val symRow2 = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")
+                val symRow2 = listOf("-", "_", "+", "=", "[", "]", "{", "}", ":", ";")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -565,9 +567,9 @@ fun FloatingKeyboardScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                val symRow3 = listOf("+", "=", "[", "]", ":", ";", "\"", "/", "?")
+                val symRow3 = listOf("~", "<", ">", "\"", "'", "/", "\\", "?")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -586,7 +588,7 @@ fun FloatingKeyboardScreen(
                     KeyboardKeyButton(
                         label = "⌫",
                         isSpecial = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(2f),
                         onClick = {
                             onInteraction()
                             keyboardState.deleteBackward()
@@ -596,17 +598,19 @@ fun FloatingKeyboardScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // ROW 4: 123? | ◀ | ▶ | [  ␣  ] | - | _ | [ ➔ ]
+            // ==========================================================
+            // GBOARD ROW 5: ?123 | , | ◀ | [  English / Space  ] | ▶ | . | ➔
+            // ==========================================================
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 KeyboardKeyButton(
-                    label = if (keyboardState.isSymbolsMode) "ABC" else "123?",
+                    label = if (keyboardState.isSymbolsMode) "ABC" else "?123",
                     isSpecial = true,
-                    modifier = Modifier.weight(1.25f),
+                    modifier = Modifier.weight(1.35f),
                     onClick = {
                         onInteraction()
                         keyboardState.toggleSymbols()
@@ -615,9 +619,20 @@ fun FloatingKeyboardScreen(
                 )
 
                 KeyboardKeyButton(
+                    label = ",",
+                    isSpecial = true,
+                    modifier = Modifier.weight(0.85f),
+                    onClick = {
+                        onInteraction()
+                        keyboardState.insertText(",")
+                    },
+                    testTag = "key_comma"
+                )
+
+                KeyboardKeyButton(
                     label = "◀",
                     isSpecial = true,
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(0.85f),
                     onClick = {
                         onInteraction()
                         keyboardState.moveCursorLeft()
@@ -626,19 +641,8 @@ fun FloatingKeyboardScreen(
                 )
 
                 KeyboardKeyButton(
-                    label = "▶",
-                    isSpecial = true,
-                    modifier = Modifier.weight(0.9f),
-                    onClick = {
-                        onInteraction()
-                        keyboardState.moveCursorRight()
-                    },
-                    testTag = "kb_cursor_right"
-                )
-
-                KeyboardKeyButton(
-                    label = "␣",
-                    modifier = Modifier.weight(2.8f),
+                    label = "English • ␣",
+                    modifier = Modifier.weight(3.15f),
                     onClick = {
                         onInteraction()
                         keyboardState.insertSpace()
@@ -647,31 +651,31 @@ fun FloatingKeyboardScreen(
                 )
 
                 KeyboardKeyButton(
-                    label = "-",
+                    label = "▶",
                     isSpecial = true,
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(0.85f),
                     onClick = {
                         onInteraction()
-                        keyboardState.insertText("-")
+                        keyboardState.moveCursorRight()
                     },
-                    testTag = "key_dash"
+                    testTag = "kb_cursor_right"
                 )
 
                 KeyboardKeyButton(
-                    label = "_",
+                    label = ".",
                     isSpecial = true,
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(0.85f),
                     onClick = {
                         onInteraction()
-                        keyboardState.insertText("_")
+                        keyboardState.insertText(".")
                     },
-                    testTag = "key_underscore"
+                    testTag = "key_dot"
                 )
 
                 KeyboardKeyButton(
                     label = "➔",
                     isAccent = true,
-                    modifier = Modifier.weight(1.85f),
+                    modifier = Modifier.weight(1.7f),
                     onClick = performSubmit,
                     testTag = "key_enter"
                 )
@@ -704,13 +708,13 @@ private fun KeyboardDomainPill(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(28.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(26.dp)
+            .clip(RoundedCornerShape(13.dp))
             .background(bgBrush)
             .border(
                 width = if (isHighlighted) 1.5.dp else 1.dp,
                 color = if (isHighlighted) Color.White else Color(0xFF52301C),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(13.dp)
             )
             .focusable(interactionSource = interactionSource)
             .clickable(
@@ -720,7 +724,7 @@ private fun KeyboardDomainPill(
                 onClick = onClick
             )
             .testTag(testTag)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 6.dp)
     ) {
         Text(
             text = text,
@@ -764,7 +768,7 @@ private fun KeyboardChipAction(
                 onClick = onClick
             )
             .testTag(testTag)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 7.dp)
     ) {
         Text(
             text = label,
@@ -776,15 +780,11 @@ private fun KeyboardChipAction(
 }
 
 /**
- * Compact TV Keyboard Key modeled on the centered TV default keyboard:
- * - Main key label centered
- * - Optional top-right superscript digit (1..0 on Q..P)
- * - High-contrast ivory/orange pop when focused via TV D-pad or hovered via mouse
+ * Gboard-style TV Keyboard Key with crisp rounded shape and high-contrast D-pad/mouse highlight.
  */
 @Composable
 fun KeyboardKeyButton(
     label: String,
-    superscript: String? = null,
     isAccent: Boolean = false,
     isSpecial: Boolean = false,
     isSmall: Boolean = false,
@@ -813,14 +813,10 @@ fun KeyboardKeyButton(
         else -> AuraTextPrimary
     }
 
-    val supTextColor = when {
-        isHighlighted -> Color(0xFFEA580C)
-        else -> AuraTextMuted
-    }
-
-    val keyHeight = if (isSmall) 32.dp else 38.dp
+    val keyHeight = if (isSmall) 30.dp else 36.dp
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .height(keyHeight)
@@ -844,27 +840,15 @@ fun KeyboardKeyButton(
                 onClick = onClick
             )
             .testTag(testTag)
-            .padding(horizontal = 3.dp, vertical = 2.dp)
+            .padding(horizontal = 2.dp)
     ) {
-        if (superscript != null) {
-            Text(
-                text = superscript,
-                color = supTextColor,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 2.dp, top = 1.dp)
-            )
-        }
         Text(
             text = label,
             color = mainTextColor,
-            fontSize = if (isSmall) 11.sp else if (label.length > 2) 11.sp else 15.sp,
+            fontSize = if (isSmall) 12.sp else if (label.length > 2) 11.sp else 15.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.Center)
+            maxLines = 1
         )
     }
 }

@@ -401,7 +401,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `floatingKeyboardScreen renders compact TV layout with domain pills and inserts text`() {
+  fun `floatingKeyboardScreen renders full Gboard layout with numbers domain pills and inserts text`() {
     val kbState = com.example.keyboard.FloatingKeyboardState()
     var submitted = ""
 
@@ -416,13 +416,35 @@ class ExampleRobolectricTest {
 
     composeTestRule.waitForIdle()
 
-    // Verify top domain pills and bottom TV action bar match the compact reference layout
+    // Verify full Gboard layout: domain pills, number row, QWERTY + symbols + punctuation
     composeTestRule.onNode(hasTestTag("kb_pill_gmail")).assertExists()
     composeTestRule.onNode(hasTestTag("kb_pill_ymail")).assertExists()
     composeTestRule.onNode(hasTestTag("kb_pill_hotmail")).assertExists()
+    for (num in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) {
+      composeTestRule.onNode(hasTestTag("key_$num")).assertExists()
+    }
+    composeTestRule.onNode(hasTestTag("key_Q")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_P")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_A")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_at")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_shift")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_backspace")).assertExists()
     composeTestRule.onNode(hasTestTag("key_symbols_toggle")).assertExists()
-    composeTestRule.onNode(hasTestTag("key_dash")).assertExists()
-    composeTestRule.onNode(hasTestTag("key_underscore")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_comma")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_dot")).assertExists()
+    composeTestRule.onNode(hasTestTag("kb_cursor_left")).assertExists()
+    composeTestRule.onNode(hasTestTag("kb_cursor_right")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_space")).assertExists()
+
+    // Toggle symbols page to confirm '-' and '_' exist
+    composeTestRule.onNode(hasTestTag("key_symbols_toggle")).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasTestTag("key_sym_-")).assertExists()
+    composeTestRule.onNode(hasTestTag("key_sym__")).assertExists()
+
+    // Switch back to ABC and type text + domain pill + submit
+    composeTestRule.onNode(hasTestTag("key_symbols_toggle")).performClick()
+    composeTestRule.waitForIdle()
 
     composeTestRule.onNode(hasTestTag("key_H")).performClick()
     composeTestRule.onNode(hasTestTag("key_I")).performClick()
@@ -432,5 +454,69 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertEquals("hi@gmail.com", kbState.text)
     assertEquals("hi@gmail.com", submitted)
+  }
+
+  @Test
+  fun `browserUrlHelper normalizes domains searches and detects direct streams`() {
+    assertEquals(
+      com.example.ui.BrowserUrlHelper.DEFAULT_HOME_URL,
+      com.example.ui.BrowserUrlHelper.normalizeBrowserInput("   ")
+    )
+    assertEquals(
+      "https://youtube.com",
+      com.example.ui.BrowserUrlHelper.normalizeBrowserInput("youtube.com")
+    )
+    assertEquals(
+      "https://vimeo.com/12345",
+      com.example.ui.BrowserUrlHelper.normalizeBrowserInput("https://vimeo.com/12345")
+    )
+    assertEquals(
+      "https://www.google.com/search?q=android%20tv%204k%20demo",
+      com.example.ui.BrowserUrlHelper.normalizeBrowserInput("android tv 4k demo")
+    )
+
+    assertTrue(com.example.ui.BrowserUrlHelper.isDirectVideoStreamUrl("https://cdn.site.com/movie.mp4?token=1"))
+    assertTrue(com.example.ui.BrowserUrlHelper.isDirectVideoStreamUrl("https://cdn.site.com/live/master.m3u8"))
+    assertTrue(com.example.ui.BrowserUrlHelper.isDirectVideoStreamUrl("https://cdn.site.com/dash/manifest.mpd"))
+    assertFalse(com.example.ui.BrowserUrlHelper.isDirectVideoStreamUrl("https://www.youtube.com/watch?v=abc123"))
+  }
+
+  @Test
+  fun `videoPlayerTab defaults to in-built browser video player with mode toggle`() {
+    composeTestRule.setContent {
+      com.example.ui.theme.AuraRemoteTheme {
+        com.example.ui.VideoPlayerTab()
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNode(hasTestTag("btn_mode_inbuilt_browser")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_mode_exoplayer")).assertExists()
+    composeTestRule.onNode(hasTestTag("browser_video_player_root")).assertExists()
+    composeTestRule.onNode(hasTestTag("input_browser_url")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_browser_go")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_bookmark_youtube")).assertExists()
+  }
+
+  @Test
+  fun `tvDashboardScreen renders header and card overlay toggle buttons`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val controller = TvVolumeController(context)
+
+    composeTestRule.setContent {
+      com.example.ui.theme.AuraRemoteTheme {
+        com.example.ui.TvDashboardScreen(volumeController = controller)
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNode(hasTestTag("btn_toggle_service_header")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_header_boost_memory")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_launch_overlay_card")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_sim_bubble")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_sim_panel")).assertExists()
+    composeTestRule.onNode(hasTestTag("btn_sim_kb")).assertExists()
   }
 }

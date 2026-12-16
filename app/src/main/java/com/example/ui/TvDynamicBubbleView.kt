@@ -1041,30 +1041,35 @@ fun TvRemoteButton(
             .focusable(interactionSource = interactionSource)
             .height(if (isSmall) 36.dp else 52.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxSize()
                 .background(bgBrush)
                 .padding(horizontal = 12.dp)
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = text,
-                    tint = contentColor,
-                    modifier = Modifier.size(if (isSmall) 16.dp else 22.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = text,
+                        tint = contentColor,
+                        modifier = Modifier.size(if (isSmall) 16.dp else 22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = text,
+                    color = contentColor,
+                    fontSize = if (isSmall) 12.sp else 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    letterSpacing = 0.5.sp
                 )
-                Spacer(modifier = Modifier.width(6.dp))
             }
-            Text(
-                text = text,
-                color = contentColor,
-                fontSize = if (isSmall) 12.sp else 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
         }
     }
 }

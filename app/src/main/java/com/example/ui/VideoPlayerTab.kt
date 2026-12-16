@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -140,9 +141,84 @@ private data class TrackOption(
     val isSelected: Boolean
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoPlayerTab() {
+    var activeSubMode by remember { mutableIntStateOf(0) }
+    var queuedBrowserStream by remember { mutableStateOf<Pair<String, String?>?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("video_and_browser_tab_root")
+    ) {
+        // Dual-Mode Switcher: In-Built Browser Video Player vs Dedicated ExoPlayer (> 4 Min)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+        ) {
+            TvRemoteButton(
+                text = "IN-BUILT BROWSER PLAYER",
+                icon = Icons.Default.Language,
+                isSmall = true,
+                isAccent = activeSubMode == 0,
+                isSecondary = activeSubMode != 0,
+                onClick = { activeSubMode = 0 },
+                testTag = "btn_mode_inbuilt_browser"
+            )
+            TvRemoteButton(
+                text = "EXOPLAYER (> 4 MIN)",
+                icon = Icons.Default.VideoLibrary,
+                isSmall = true,
+                isAccent = activeSubMode == 1,
+                isSecondary = activeSubMode != 1,
+                onClick = { activeSubMode = 1 },
+                testTag = "btn_mode_exoplayer"
+            )
+            Text(
+                text = if (activeSubMode == 0) {
+                    "Watch web videos directly inside the built-in browser with fullscreen & >4m detector"
+                } else {
+                    "Play local/USB/stream videos with >4 min length detector & +90s intro skip"
+                },
+                color = AuraTextSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            if (activeSubMode == 0) {
+                BrowserVideoPlayerView(
+                    onOpenStreamInExoPlayer = { url, title ->
+                        queuedBrowserStream = url to title
+                        activeSubMode = 1
+                    }
+                )
+            } else {
+                ExoPlayerVideoSection(
+                    queuedStream = queuedBrowserStream,
+                    onConsumedQueuedStream = { queuedBrowserStream = null }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExoPlayerVideoSection(
+    queuedStream: Pair<String, String?>? = null,
+    onConsumedQueuedStream: () -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -266,6 +342,23 @@ fun VideoPlayerTab() {
             addOrUpdateVideos(scopedItems)
         }
         isScanning = false
+    }
+
+    // Load stream handed off from the In-Built Browser Player
+    LaunchedEffect(queuedStream) {
+        val stream = queuedStream ?: return@LaunchedEffect
+        isScanning = true
+        val item = VideoDurationDetector.inspectVideoUri(
+            context = context,
+            uri = Uri.parse(stream.first),
+            sourceLabel = "Browser Stream",
+            knownTitle = stream.second
+        )
+        addOrUpdateVideos(listOf(item), autoSelectFirstLongOrFirst = false)
+        val idx = playlist.indexOfFirst { it.id == item.id }
+        if (idx >= 0) playVideoAt(idx)
+        isScanning = false
+        onConsumedQueuedStream()
     }
 
     // Bind active ExoPlayer item whenever currentVideoIndex changes

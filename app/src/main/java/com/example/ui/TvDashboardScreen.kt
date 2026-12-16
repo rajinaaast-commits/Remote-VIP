@@ -163,7 +163,7 @@ fun TvDashboardScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("REMOTE LAB", "VIDEO PLAYER", "PERMISSIONS", "1GB RAM & HARDWARE", "TEST REPORT", "TV SETUP GUIDE")
+    val tabTitles = listOf("REMOTE LAB", "BROWSER & VIDEO", "PERMISSIONS", "1GB RAM & HARDWARE", "TEST REPORT", "TV SETUP GUIDE")
 
     var isOverlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var isOverlayActive by remember { mutableStateOf(AuraOverlayService.isRunning) }
@@ -284,34 +284,45 @@ fun TvDashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AuraHeaderGradient)
-                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
+                            .size(10.dp)
                             .clip(CircleShape)
                             .background(AuraPrimaryGradient)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "AURA REMOTE",
                             color = AuraCyanNeon,
-                            fontSize = 20.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
+                            letterSpacing = 1.sp,
+                            maxLines = 1
                         )
                         Text(
-                            text = "Developer: Aura RIFAT • Target: Haier 43″ Android TV (1GB RAM)",
+                            text = "Haier 43″ Android TV (1GB RAM)",
                             color = AuraTextSecondary,
-                            fontSize = 12.sp
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Quick Service Status Pill
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Quick Service Status Pill + Boost RAM + Prominent Overlay ON/OFF Button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
@@ -321,17 +332,16 @@ fun TvDashboardScreen(
                                 if (isOverlayActive) AuraGreen else AuraTextMuted,
                                 RoundedCornerShape(16.dp)
                             )
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (isOverlayActive) "OVERLAY SERVICE: RUNNING" else "OVERLAY SERVICE: STOPPED",
+                            text = if (isOverlayActive) "OVERLAY: ON" else "OVERLAY: OFF",
                             color = if (isOverlayActive) AuraGreen else AuraTextMuted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(10.dp))
 
                     TvRemoteButton(
                         text = "BOOST RAM",
@@ -346,8 +356,6 @@ fun TvDashboardScreen(
                         },
                         testTag = "btn_header_boost_memory"
                     )
-
-                    Spacer(modifier = Modifier.width(10.dp))
 
                     TvRemoteButton(
                         text = if (isOverlayActive) "STOP OVERLAY" else "LAUNCH OVERLAY",
@@ -438,7 +446,13 @@ fun TvDashboardScreen(
                         inAppCountdown = 30
                     },
                     onLaunchOverlay = {
-                        launchOverlayWithNotificationCheck()
+                        if (isOverlayActive) {
+                            AuraOverlayService.stop(context)
+                            isOverlayActive = false
+                            Toast.makeText(context, "Aura Floating Overlay Stopped", Toast.LENGTH_SHORT).show()
+                        } else {
+                            launchOverlayWithNotificationCheck()
+                        }
                     }
                 )
                 1 -> VideoPlayerTab()
@@ -540,22 +554,26 @@ fun RemoteLabTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "LIVE INTERACTIVE OVERLAY PREVIEW",
                             color = AuraCyanNeon,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Test USB mouse clicks, TV D-pad navigation, configurable opacity & 30s timer",
+                            text = "Test mouse clicks, TV D-pad & 30s timer",
                             color = AuraTextSecondary,
-                            fontSize = 12.sp
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     // Mode switch buttons for test
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TvRemoteButton(
                             text = "BUBBLE",
                             isSmall = true,
@@ -708,7 +726,7 @@ fun RemoteLabTab(
             }
         }
 
-        // Right Column: Controls, TV Volume Telemetry, Overlay Trigger
+        // Right Column: Overlay Power Switch, YouTube Controls, Input Test & Settings
         Column(
             modifier = Modifier
                 .weight(0.9f)
@@ -716,6 +734,61 @@ fun RemoteLabTab(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Prominent Floating Overlay Power Control Card (Always immediately visible)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
+                border = if (isOverlayActive) {
+                    BorderStroke(1.5.dp, AuraGreen)
+                } else {
+                    BorderStroke(1.5.dp, AuraAccentBorderGradient)
+                },
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "FLOATING OVERLAY ASSISTANT",
+                            color = AuraCyanNeon,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isOverlayActive) "ACTIVE" else "OFF",
+                            color = if (isOverlayActive) AuraGreen else AuraAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (!isOverlayGranted) {
+                            "Grant 'Display over other apps' permission to float the remote bubble over TV apps."
+                        } else if (isOverlayActive) {
+                            "Floating bubble is running over TV apps. Tap below to turn it off."
+                        } else {
+                            "Turn ON the movable floating bubble & Gboard-style remote keyboard above YouTube, Netflix & TV apps."
+                        },
+                        color = AuraTextSecondary,
+                        fontSize = 11.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TvRemoteButton(
+                        text = if (isOverlayActive) "TURN OFF OVERLAY" else "TURN ON FLOATING OVERLAY",
+                        icon = if (isOverlayActive) Icons.Default.Stop else Icons.Default.Layers,
+                        isAccent = !isOverlayActive,
+                        isSecondary = isOverlayActive,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onLaunchOverlay,
+                        testTag = "btn_launch_overlay_card"
+                    )
+                }
+            }
+
             // YouTube TV Next Video & Right-Side Video Swipe Controls Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
@@ -1366,41 +1439,6 @@ fun RemoteLabTab(
                             testTag = "btn_kb_opacity_plus"
                         )
                     }
-                }
-            }
-            // Overlay Launch Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
-                border = BorderStroke(1.dp, if (isOverlayGranted) AuraCyanNeon.copy(alpha = 0.5f) else AuraAmber),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "SYSTEM-WIDE FLOATING OVERLAY",
-                        color = AuraTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (isOverlayGranted) {
-                            "Permission Granted! When active, the dynamic bubble stays on screen above Netflix, YouTube, TV Settings, etc."
-                        } else {
-                            "Overlay permission needed to float over other TV apps. Click below to configure in TV Settings."
-                        },
-                        color = AuraTextSecondary,
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TvRemoteButton(
-                        text = if (isOverlayActive) "OVERLAY IS CURRENTLY ACTIVE" else "LAUNCH FLOATING OVERLAY",
-                        icon = Icons.Default.Layers,
-                        isAccent = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onLaunchOverlay,
-                        testTag = "btn_launch_overlay_card"
-                    )
                 }
             }
 

@@ -16,11 +16,19 @@ import android.widget.TextView
 import java.lang.ref.WeakReference
 
 /**
- * Compact Centered TV Default Keyboard (IME) matching Android TV's clean floating card
- * proportions and layout, styled with the Aura Orange + Amber Gold Premium Gradient theme.
+ * Full Gboard-Style Centered TV Keyboard (System IME) in the Aura Orange + Amber Gold
+ * Premium Gradient theme.
  *
- * Placed in the middle of the TV screen via [Gravity.CENTER] and confined touchable insets
- * so background apps stay full-screen and clickable around the keyboard.
+ * Includes ALL keys with zero clipping:
+ * - Top suggestion strip (@gmail.com, @ymail.com, @hotmail.com, CLR, HIDE)
+ * - Row 1: Full Numbers (1 2 3 4 5 6 7 8 9 0)
+ * - Row 2: Q W E R T Y U I O P
+ * - Row 3: A S D F G H J K L @
+ * - Row 4: ⇧ Z X C V B N M ⌫
+ * - Row 5: ?123  ,  ◀  [ English • ␣ ]  ▶  .  [ ➔ ]
+ *
+ * Centered in the middle of the screen with confined touchable insets so TV apps behind
+ * remain full-screen and interactive outside the card.
  */
 class AuraTvInputMethodService : InputMethodService() {
 
@@ -31,9 +39,7 @@ class AuraTvInputMethodService : InputMethodService() {
     private var modeToggleTextView: TextView? = null
 
     private data class KeyHolder(
-        val container: FrameLayout,
         val mainLabel: TextView,
-        val supLabel: TextView?,
         val alphaChar: String,
         val symChar: String,
         val isLetter: Boolean
@@ -130,10 +136,6 @@ class AuraTvInputMethodService : InputMethodService() {
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    /**
-     * Confine touchable IME insets strictly to [bubbleCardView] in the middle of the screen,
-     * keeping the underlying TV app full-size and click-through outside the centered keyboard card.
-     */
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         val card = bubbleCardView ?: return
@@ -190,11 +192,11 @@ class AuraTvInputMethodService : InputMethodService() {
         dynamicKeys.clear()
         val dm = resources.displayMetrics
         val density = dm.density
-        val cardWidthPx = (430f * density).toInt().coerceAtMost((dm.widthPixels * 0.92f).toInt())
+        val cardWidthPx = (456f * density).toInt().coerceAtMost((dm.widthPixels * 0.94f).toInt())
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -206,14 +208,14 @@ class AuraTvInputMethodService : InputMethodService() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.parseColor("#EC180E07"),
-                    Color.parseColor("#EC100804")
+                    Color.parseColor("#EE180E07"),
+                    Color.parseColor("#EE100804")
                 )
             ).apply {
                 cornerRadius = dpF(18f)
                 setStroke(dp(1.5f), Color.parseColor("#FF7A00"))
             }
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dpF(18f)
             layoutParams = FrameLayout.LayoutParams(
                 cardWidthPx,
@@ -224,7 +226,7 @@ class AuraTvInputMethodService : InputMethodService() {
         bubbleCardView = card
 
         // ========================================================
-        // TOP SUGGESTION PILLS (@gmail.com, @ymail.com, @hotmail.com) + Close
+        // TOP GBOARD SUGGESTION BAR (@gmail.com, @ymail.com, @hotmail.com, CLR, ✕)
         // ========================================================
         val pillRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -232,179 +234,169 @@ class AuraTvInputMethodService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dp(8)) }
+            ).apply { setMargins(0, 0, 0, dp(6)) }
         }
 
-        val domains = listOf("@gmail.com", "@ymail.com", "@hotmail.com")
-        for (domain in domains) {
-            pillRow.addView(createDomainPill(domain))
+        for (domain in listOf("@gmail.com", "@ymail.com", "@hotmail.com")) {
+            pillRow.addView(createTopPill(domain, weight = 1f) {
+                currentInputConnection?.commitText(domain, 1)
+            })
         }
-        pillRow.addView(createClosePill())
+        pillRow.addView(createTopUtilityPill("CLR") {
+            val ic = currentInputConnection
+            if (ic != null) {
+                if (ic.performContextMenuAction(android.R.id.selectAll)) {
+                    ic.commitText("", 1)
+                } else {
+                    ic.deleteSurroundingText(1000, 1000)
+                }
+            }
+        })
+        pillRow.addView(createTopUtilityPill("✕", isClose = true) {
+            requestHideSelf(0)
+        })
         card.addView(pillRow)
 
         // ========================================================
-        // ROW 1: q¹ w² e³ r⁴ t⁵ y⁶ u⁷ i⁸ o⁹ p⁰
+        // ROW 1: FULL NUMBERS (1 2 3 4 5 6 7 8 9 0)
         // ========================================================
-        val row1Specs = listOf(
-            Triple("Q", "1", "1"),
-            Triple("W", "2", "2"),
-            Triple("E", "3", "3"),
-            Triple("R", "4", "4"),
-            Triple("T", "5", "5"),
-            Triple("Y", "6", "6"),
-            Triple("U", "7", "7"),
-            Triple("I", "8", "8"),
-            Triple("O", "9", "9"),
-            Triple("P", "0", "0")
-        )
-        val row1Layout = createKeyRowLayout(bottomMarginDp = 5)
-        for ((alpha, sup, sym) in row1Specs) {
-            row1Layout.addView(
-                createGridKey(
-                    alphaChar = alpha,
-                    supDigit = sup,
-                    symChar = sym,
-                    isLetter = true,
-                    weight = 1f
-                )
+        val numRow = createKeyRowLayout(bottomMarginDp = 4)
+        for (n in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) {
+            numRow.addView(
+                createStaticKey(
+                    label = n,
+                    isSpecial = false,
+                    isPrimary = false,
+                    weight = 1f,
+                    heightDp = 30,
+                    textSizeSp = 12f
+                ) {
+                    currentInputConnection?.commitText(n, 1)
+                }.first
             )
         }
-        card.addView(row1Layout)
+        card.addView(numRow)
 
         // ========================================================
-        // ROW 2: a s d f g h j k l @
+        // ROW 2: Q W E R T Y U I O P  (or ! @ # $ % ^ & * ( ) )
         // ========================================================
         val row2Specs = listOf(
-            "A" to "!",
-            "S" to "@",
-            "D" to "#",
-            "F" to "$",
-            "G" to "%",
-            "H" to "^",
-            "J" to "&",
-            "K" to "*",
-            "L" to "(",
-            "@" to ")"
+            "Q" to "!", "W" to "@", "E" to "#", "R" to "$", "T" to "%",
+            "Y" to "^", "U" to "&", "I" to "*", "O" to "(", "P" to ")"
         )
-        val row2Layout = createKeyRowLayout(bottomMarginDp = 5)
+        val row2Layout = createKeyRowLayout(bottomMarginDp = 4)
         for ((alpha, sym) in row2Specs) {
-            row2Layout.addView(
-                createGridKey(
-                    alphaChar = alpha,
-                    supDigit = null,
-                    symChar = sym,
-                    isLetter = alpha[0].isLetter(),
-                    weight = 1f
-                )
-            )
+            row2Layout.addView(createDynamicKey(alpha, sym, isLetter = true, weight = 1f))
         }
         card.addView(row2Layout)
 
         // ========================================================
-        // ROW 3: ⇧  z x c v b n m  .  ⌫
+        // ROW 3: A S D F G H J K L @  (or - _ + = [ ] { } : ; )
         // ========================================================
-        val row3Layout = createKeyRowLayout(bottomMarginDp = 5)
+        val row3Specs = listOf(
+            "A" to "-", "S" to "_", "D" to "+", "F" to "=", "G" to "[",
+            "H" to "]", "J" to "{", "K" to "}", "L" to ":", "@" to ";"
+        )
+        val row3Layout = createKeyRowLayout(bottomMarginDp = 4)
+        for ((alpha, sym) in row3Specs) {
+            row3Layout.addView(createDynamicKey(alpha, sym, isLetter = alpha[0].isLetter(), weight = 1f))
+        }
+        card.addView(row3Layout)
+
+        // ========================================================
+        // ROW 4: ⇧ Z X C V B N M ⌫
+        // ========================================================
+        val row4Layout = createKeyRowLayout(bottomMarginDp = 4)
 
         val shiftCell = createStaticKey(
             label = if (isShift) "⇪" else "⇧",
             isSpecial = true,
             isPrimary = false,
-            weight = 1f
+            weight = 1.45f,
+            heightDp = 35
         ) {
             toggleShiftState()
         }
         shiftTextView = shiftCell.second
-        row3Layout.addView(shiftCell.first)
+        row4Layout.addView(shiftCell.first)
 
-        val row3Specs = listOf(
-            "Z" to "+",
-            "X" to "=",
-            "C" to "[",
-            "V" to "]",
-            "B" to ":",
-            "N" to ";",
-            "M" to "\"",
-            "." to "/"
+        val row4Specs = listOf(
+            "Z" to "~", "X" to "<", "C" to ">", "V" to "\"",
+            "B" to "'", "N" to "/", "M" to "?"
         )
-        for ((alpha, sym) in row3Specs) {
-            row3Layout.addView(
-                createGridKey(
-                    alphaChar = alpha,
-                    supDigit = null,
-                    symChar = sym,
-                    isLetter = alpha[0].isLetter(),
-                    weight = 1f
-                )
-            )
+        for ((alpha, sym) in row4Specs) {
+            row4Layout.addView(createDynamicKey(alpha, sym, isLetter = true, weight = 1f))
         }
 
-        row3Layout.addView(
+        row4Layout.addView(
             createStaticKey(
                 label = "⌫",
                 isSpecial = true,
                 isPrimary = false,
-                weight = 1f
+                weight = 1.55f,
+                heightDp = 35
             ) {
                 currentInputConnection?.deleteSurroundingText(1, 0)
             }.first
         )
-        card.addView(row3Layout)
+        card.addView(row4Layout)
 
         // ========================================================
-        // ROW 4: 123? | ◀ | ▶ | [ ␣ ] | - | _ | [ ➔ ]
+        // ROW 5: ?123 | , | ◀ | [ English • ␣ ] | ▶ | . | [ ➔ ]
         // ========================================================
-        val row4Layout = createKeyRowLayout(bottomMarginDp = 0)
+        val row5Layout = createKeyRowLayout(bottomMarginDp = 0)
 
         val modeCell = createStaticKey(
-            label = if (isSymbolsMode) "ABC" else "123?",
+            label = if (isSymbolsMode) "ABC" else "?123",
             isSpecial = true,
             isPrimary = false,
-            weight = 1.25f,
+            weight = 1.35f,
+            heightDp = 35,
             textSizeSp = 11f
         ) {
             toggleSymbolsMode()
         }
         modeToggleTextView = modeCell.second
-        row4Layout.addView(modeCell.first)
+        row5Layout.addView(modeCell.first)
 
-        row4Layout.addView(
-            createStaticKey(label = "◀", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 12f) {
+        row5Layout.addView(
+            createStaticKey(label = ",", isSpecial = true, isPrimary = false, weight = 0.85f, heightDp = 35) {
+                currentInputConnection?.commitText(",", 1)
+            }.first
+        )
+
+        row5Layout.addView(
+            createStaticKey(label = "◀", isSpecial = true, isPrimary = false, weight = 0.85f, heightDp = 35, textSizeSp = 11f) {
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
             }.first
         )
 
-        row4Layout.addView(
-            createStaticKey(label = "▶", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 12f) {
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
-            }.first
-        )
-
-        row4Layout.addView(
-            createStaticKey(label = "␣", isSpecial = false, isPrimary = false, weight = 2.8f, textSizeSp = 14f) {
+        row5Layout.addView(
+            createStaticKey(label = "English • ␣", isSpecial = false, isPrimary = false, weight = 3.15f, heightDp = 35, textSizeSp = 11f) {
                 currentInputConnection?.commitText(" ", 1)
             }.first
         )
 
-        row4Layout.addView(
-            createStaticKey(label = "-", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 14f) {
-                currentInputConnection?.commitText("-", 1)
+        row5Layout.addView(
+            createStaticKey(label = "▶", isSpecial = true, isPrimary = false, weight = 0.85f, heightDp = 35, textSizeSp = 11f) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
             }.first
         )
 
-        row4Layout.addView(
-            createStaticKey(label = "_", isSpecial = true, isPrimary = false, weight = 0.9f, textSizeSp = 14f) {
-                currentInputConnection?.commitText("_", 1)
+        row5Layout.addView(
+            createStaticKey(label = ".", isSpecial = true, isPrimary = false, weight = 0.85f, heightDp = 35) {
+                currentInputConnection?.commitText(".", 1)
             }.first
         )
 
-        row4Layout.addView(
-            createStaticKey(label = "➔", isSpecial = false, isPrimary = true, weight = 1.85f, textSizeSp = 15f) {
+        row5Layout.addView(
+            createStaticKey(label = "➔", isSpecial = false, isPrimary = true, weight = 1.7f, heightDp = 35, textSizeSp = 15f) {
                 sendEnterFromOverlay()
                 requestHideSelf(0)
             }.first
         )
 
-        card.addView(row4Layout)
+        card.addView(row5Layout)
         root.addView(card)
         return root
     }
@@ -422,83 +414,80 @@ class AuraTvInputMethodService : InputMethodService() {
         }
     }
 
-    private fun createDomainPill(domain: String): TextView {
+    private fun createTopPill(label: String, weight: Float, onClick: () -> Unit): TextView {
         val normalBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor("#2D1B10"), Color.parseColor("#1F120A"))
         ).apply {
-            cornerRadius = dpF(14f)
+            cornerRadius = dpF(13f)
             setStroke(dp(1f), Color.parseColor("#52301C"))
         }
         val focusedBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.parseColor("#FF7A00"), Color.parseColor("#FFB300"))
         ).apply {
-            cornerRadius = dpF(14f)
+            cornerRadius = dpF(13f)
             setStroke(dp(1.5f), Color.parseColor("#FFF8F3"))
         }
 
         return TextView(this).apply {
-            text = domain
-            textSize = 11f
+            text = label
+            textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
             setTextColor(Color.parseColor("#FFF8F3"))
             background = normalBg
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
-            setPadding(dp(6), dp(5), dp(6), dp(5))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             setOnFocusChangeListener { _, hasFocus ->
                 background = if (hasFocus) focusedBg else normalBg
                 setTextColor(Color.parseColor(if (hasFocus) "#140B06" else "#FFF8F3"))
             }
-            setOnClickListener {
-                currentInputConnection?.commitText(domain, 1)
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(0, dp(26), weight).apply {
+                setMargins(dp(2), 0, dp(2), 0)
             }
         }
     }
 
-    private fun createClosePill(): TextView {
+    private fun createTopUtilityPill(label: String, isClose: Boolean = false, onClick: () -> Unit): TextView {
         val normalBg = GradientDrawable().apply {
             setColor(Color.parseColor("#2C190E"))
-            cornerRadius = dpF(14f)
+            cornerRadius = dpF(13f)
             setStroke(dp(1f), Color.parseColor("#52301C"))
         }
         val focusedBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#EF4444"))
-            cornerRadius = dpF(14f)
+            setColor(Color.parseColor(if (isClose) "#EF4444" else "#FF7A00"))
+            cornerRadius = dpF(13f)
             setStroke(dp(1.5f), Color.parseColor("#FFF8F3"))
         }
+        val normalColor = Color.parseColor(if (isClose) "#EF4444" else "#FFB300")
         return TextView(this).apply {
-            text = "✕"
-            textSize = 11f
+            text = label
+            textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#FFB300"))
+            setTextColor(normalColor)
             background = normalBg
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
             setOnFocusChangeListener { _, hasFocus ->
                 background = if (hasFocus) focusedBg else normalBg
-                setTextColor(Color.parseColor("#FFF8F3"))
+                setTextColor(if (hasFocus) Color.parseColor("#FFF8F3") else normalColor)
             }
-            setOnClickListener {
-                requestHideSelf(0)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(28)).apply {
-                setMargins(dp(3), 0, dp(2), 0)
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(if (isClose) 28 else 36), dp(26)).apply {
+                setMargins(dp(2), 0, dp(2), 0)
             }
         }
     }
 
-    private fun createGridKey(
+    private fun createDynamicKey(
         alphaChar: String,
-        supDigit: String?,
         symChar: String,
         isLetter: Boolean,
         weight: Float
@@ -523,15 +512,14 @@ class AuraTvInputMethodService : InputMethodService() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), weight).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(35), weight).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             }
         }
 
         val mainText = TextView(this).apply {
             text = computeDisplayLabel(alphaChar, symChar, isLetter)
-            textSize = 15f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#FFF8F3"))
@@ -543,27 +531,9 @@ class AuraTvInputMethodService : InputMethodService() {
         }
         container.addView(mainText)
 
-        var supView: TextView? = null
-        if (supDigit != null) {
-            supView = TextView(this).apply {
-                text = supDigit
-                textSize = 8f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#9C7B65"))
-                visibility = if (isSymbolsMode) View.GONE else View.VISIBLE
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.END
-                ).apply { setMargins(0, dp(1), dp(2), 0) }
-            }
-            container.addView(supView)
-        }
-
         container.setOnFocusChangeListener { _, hasFocus ->
             container.background = if (hasFocus) focusedBg else normalBg
             mainText.setTextColor(Color.parseColor(if (hasFocus) "#140B06" else "#FFF8F3"))
-            supView?.setTextColor(Color.parseColor(if (hasFocus) "#EA580C" else "#9C7B65"))
         }
 
         container.setOnClickListener {
@@ -571,7 +541,7 @@ class AuraTvInputMethodService : InputMethodService() {
             currentInputConnection?.commitText(outText, 1)
         }
 
-        dynamicKeys.add(KeyHolder(container, mainText, supView, alphaChar, symChar, isLetter))
+        dynamicKeys.add(KeyHolder(mainText, alphaChar, symChar, isLetter))
         return container
     }
 
@@ -580,7 +550,8 @@ class AuraTvInputMethodService : InputMethodService() {
         isSpecial: Boolean,
         isPrimary: Boolean,
         weight: Float,
-        textSizeSp: Float = 14f,
+        heightDp: Int = 35,
+        textSizeSp: Float = 13f,
         onClick: () -> Unit
     ): Pair<FrameLayout, TextView> {
         val normalBg = when {
@@ -630,7 +601,7 @@ class AuraTvInputMethodService : InputMethodService() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), weight).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(heightDp), weight).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             }
         }
@@ -641,6 +612,7 @@ class AuraTvInputMethodService : InputMethodService() {
             textSize = textSizeSp
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
             setTextColor(normalColor)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -665,23 +637,20 @@ class AuraTvInputMethodService : InputMethodService() {
         return if (isShift) alphaChar.uppercase() else alphaChar.lowercase()
     }
 
-    private fun refreshAllDynamicKeys() {
-        for (holder in dynamicKeys) {
-            holder.mainLabel.text = computeDisplayLabel(holder.alphaChar, holder.symChar, holder.isLetter)
-            holder.supLabel?.visibility = if (isSymbolsMode) View.GONE else View.VISIBLE
-        }
-    }
-
     private fun toggleShiftState() {
         isShift = !isShift
         shiftTextView?.text = if (isShift) "⇪" else "⇧"
-        refreshAllDynamicKeys()
+        for (holder in dynamicKeys) {
+            holder.mainLabel.text = computeDisplayLabel(holder.alphaChar, holder.symChar, holder.isLetter)
+        }
     }
 
     private fun toggleSymbolsMode() {
         isSymbolsMode = !isSymbolsMode
-        modeToggleTextView?.text = if (isSymbolsMode) "ABC" else "123?"
-        refreshAllDynamicKeys()
+        modeToggleTextView?.text = if (isSymbolsMode) "ABC" else "?123"
+        for (holder in dynamicKeys) {
+            holder.mainLabel.text = computeDisplayLabel(holder.alphaChar, holder.symChar, holder.isLetter)
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
