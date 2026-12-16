@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DoubleArrow
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
@@ -133,6 +134,7 @@ fun TvDynamicBubbleView(
     onMediaNext: () -> Unit = {},
     onMediaPrev: () -> Unit = {},
     onMediaPlayPause: () -> Unit = {},
+    onRightSwipe: () -> Unit = {},
     onMoveKeyboard: (KeyboardMoveDirection) -> Unit = {},
     onSubmitText: (String) -> Unit = {},
     onModeChange: (OverlayDisplayMode) -> Unit,
@@ -248,6 +250,10 @@ fun TvDynamicBubbleView(
                     onMediaPlayPause = {
                         onInteraction()
                         onMediaPlayPause()
+                    },
+                    onRightSwipe = {
+                        onInteraction()
+                        onRightSwipe()
                     },
                     onResetPosition = {
                         onInteraction()
@@ -610,7 +616,9 @@ fun DynamicCapsuleBubble(
 }
 
 /**
- * Expanded Control Panel for 43-inch TV
+ * Compact Premium Floating Control Dock for Android TV.
+ * Uses glowing icon-only logos (no bulky text labels) in a compact 228.dp footprint
+ * so it stays out of the way while browsing YouTube or watching videos.
  */
 @Composable
 fun ExpandedRemotePanel(
@@ -628,9 +636,11 @@ fun ExpandedRemotePanel(
     onMediaNext: () -> Unit = {},
     onMediaPrev: () -> Unit = {},
     onMediaPlayPause: () -> Unit = {},
+    onRightSwipe: () -> Unit = {},
     onResetPosition: () -> Unit,
     onCloseService: () -> Unit
 ) {
+    val context = LocalContext.current
     val panelDragModifier = if (onComposeDragDelta != null) {
         Modifier.pointerInput(Unit) {
             var dragY = 0f
@@ -653,89 +663,82 @@ fun ExpandedRemotePanel(
     }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF0D172A).copy(alpha = bubbleOpacity.coerceIn(0.2f, 1f)), // Configurable opacity
-        border = BorderStroke(1.5.dp, AuraCyanDim.copy(alpha = 0.7f)),
-        shadowElevation = 20.dp,
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF0B1222).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.linearGradient(
+                listOf(AuraCyanNeon.copy(alpha = 0.85f), AuraCyanDim.copy(alpha = 0.35f), AuraCyanNeon.copy(alpha = 0.7f))
+            )
+        ),
+        shadowElevation = 18.dp,
         modifier = Modifier
-            .width(360.dp)
+            .width(228.dp)
             .wrapContentHeight()
             .then(panelDragModifier)
             .testTag("expanded_remote_panel")
     ) {
         Column(
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 18.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            // Top Drag Handle Pill (visually indicates panel can be dragged or swiped down to collapse)
+            // Top Drag Pill
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp)
+                    .padding(bottom = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(44.dp)
-                        .height(4.dp)
+                        .width(34.dp)
+                        .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(AuraCyanDim.copy(alpha = 0.55f))
                         .testTag("expanded_panel_drag_handle")
                 )
             }
 
-            // Header: Dynamic pill title + Auto-minimize timer + Quick window actions
+            // Ultra-compact Status Strip: Pulse + Volume% + Timer + Reset/Close Logos
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(AuraCyanNeon)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Aura REMOTE",
-                        color = AuraCyanNeon,
-                        fontSize = 15.sp,
+                        text = "${volumeStatus.percentage}%",
+                        color = if (volumeStatus.isMuted) AuraRed else AuraCyanNeon,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
-                }
-
-                // Inactivity timer badge
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AuraCardDark)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "Auto-hide: ${secondsRemaining}s",
-                        color = if (secondsRemaining <= 5) AuraRed else AuraTextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                // Window action icons
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onMinimize,
-                        modifier = Modifier.size(32.dp).testTag("btn_collapse_panel")
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AuraCardDark)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Collapse to Minimized Bubble",
-                            tint = AuraCyanNeon,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "${secondsRemaining}s",
+                            color = if (secondsRemaining <= 5) AuraRed else AuraTextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onResetPosition,
-                        modifier = Modifier.size(32.dp).testTag("btn_reset_pos")
+                        modifier = Modifier.testTag("btn_reset_pos")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -746,7 +749,7 @@ fun ExpandedRemotePanel(
                     }
                     IconButton(
                         onClick = onCloseService,
-                        modifier = Modifier.size(32.dp).testTag("btn_close_service")
+                        modifier = Modifier.testTag("btn_close_service")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -758,136 +761,177 @@ fun ExpandedRemotePanel(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // Volume Feedback Bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AuraCardDark)
-                    .border(1.dp, AuraCyanDim.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (volumeStatus.isMuted) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = "Volume status",
-                            tint = if (volumeStatus.isMuted) AuraRed else AuraCyanNeon,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "TV Volume: ${volumeStatus.percentage}%",
-                                color = AuraTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = volumeStatus.lastActionMessage,
-                                color = AuraTextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Mini Mute Toggle
-                    TvRemoteButton(
-                        text = if (volumeStatus.isMuted) "UNMUTE" else "MUTE",
-                        isSmall = true,
-                        onClick = onToggleMute,
-                        testTag = "btn_mute"
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 5 Required Primary Controls:
-            // 1. Volume +
-            // 2. Volume -
-            // 3. Keyboard
-            // 4. Minimize
-            // 5. Back button for tv running app
-
+            // Row 1: Volume Down, Mute, Volume Up, Keyboard (Premium Icon Tiles)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                TvRemoteButton(
-                    text = "VOL +",
-                    icon = Icons.AutoMirrored.Filled.VolumeUp,
-                    modifier = Modifier.weight(1f),
-                    onClick = onVolumeUp,
-                    testTag = "btn_vol_up"
-                )
-                TvRemoteButton(
-                    text = "VOL −",
+                AuraPremiumLogoTile(
                     icon = Icons.AutoMirrored.Filled.VolumeDown,
-                    modifier = Modifier.weight(1f),
+                    contentDescription = "Volume Down",
                     onClick = onVolumeDown,
                     testTag = "btn_vol_down"
                 )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TvRemoteButton(
-                    text = "KEYBOARD",
+                AuraPremiumLogoTile(
+                    icon = if (volumeStatus.isMuted) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (volumeStatus.isMuted) "Unmute" else "Mute",
+                    tintOverride = if (volumeStatus.isMuted) AuraRed else null,
+                    onClick = onToggleMute,
+                    testTag = "btn_mute"
+                )
+                AuraPremiumLogoTile(
+                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Volume Up",
+                    onClick = onVolumeUp,
+                    testTag = "btn_vol_up"
+                )
+                AuraPremiumLogoTile(
                     icon = Icons.Default.Keyboard,
+                    contentDescription = "Floating Keyboard",
                     isAccent = true,
-                    modifier = Modifier.weight(1f),
                     onClick = onOpenKeyboard,
                     testTag = "btn_open_keyboard"
                 )
-                TvRemoteButton(
-                    text = "MINIMIZE",
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    modifier = Modifier.weight(1f),
-                    onClick = onMinimize,
-                    testTag = "btn_minimize"
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Row 2: YouTube / Media Control Logos (Prev, Play/Pause, Next Video, Right Swipe)
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.SkipPrevious,
+                    contentDescription = "Previous Video",
+                    onClick = onMediaPrev,
+                    testTag = "btn_panel_media_prev"
+                )
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.PlayArrow,
+                    contentDescription = "Play or Pause Video",
+                    onClick = onMediaPlayPause,
+                    testTag = "btn_panel_media_play_pause"
+                )
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.SkipNext,
+                    contentDescription = "Next Video",
+                    isAccent = true,
+                    onClick = {
+                        onMediaNext()
+                        Toast.makeText(context, "Next Video ⏭", Toast.LENGTH_SHORT).show()
+                    },
+                    testTag = "btn_panel_media_next"
+                )
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.DoubleArrow,
+                    contentDescription = "Right Side Video Swipe",
+                    isAccent = true,
+                    onClick = onRightSwipe,
+                    testTag = "btn_panel_right_swipe"
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Action Row: TV Home Button & Back Button
+            // Row 3: System Navigation Logos (Back, Home, Minimize, Collapse — Pure Icons, No Words)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // TV Home Button: Closes all apps & toggles directly to TV launcher home screen
-                TvRemoteButton(
-                    text = "HOME ⌂",
-                    icon = Icons.Default.Home,
-                    isAccent = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = onHomeAction,
-                    testTag = "btn_tv_home"
-                )
-
-                // Back button for TV running app
-                TvRemoteButton(
-                    text = "TV BACK ⮌",
+                AuraPremiumLogoTile(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    isSecondary = true,
-                    modifier = Modifier.weight(1f),
+                    contentDescription = "Back",
                     onClick = onTvBackAction,
                     testTag = "btn_tv_app_back"
                 )
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.Home,
+                    contentDescription = "Home",
+                    isAccent = true,
+                    onClick = onHomeAction,
+                    testTag = "btn_tv_home"
+                )
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Minimize",
+                    onClick = onMinimize,
+                    testTag = "btn_minimize"
+                )
+                AuraPremiumLogoTile(
+                    icon = Icons.Default.Remove,
+                    contentDescription = "Collapse",
+                    onClick = onMinimize,
+                    testTag = "btn_collapse_panel"
+                )
             }
+        }
+    }
+}
+
+/**
+ * Premium 48.dp glowing glass icon tile (no text clutter) with TV D-pad focus & mouse hover rings.
+ */
+@Composable
+fun AuraPremiumLogoTile(
+    icon: ImageVector,
+    contentDescription: String,
+    isAccent: Boolean = false,
+    tintOverride: Color? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val bgBrush = when {
+        isFocused || isHovered -> Brush.linearGradient(listOf(AuraCyanNeon, Color(0xFF38BDF8)))
+        isAccent -> Brush.linearGradient(listOf(Color(0xFF132D46), Color(0xFF0E1D33)))
+        else -> Brush.linearGradient(listOf(Color(0xFF172136), Color(0xFF101829)))
+    }
+
+    val iconTint = when {
+        isFocused || isHovered -> AuraDarkBg
+        tintOverride != null -> tintOverride
+        isAccent -> AuraCyanNeon
+        else -> AuraTextPrimary
+    }
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = if (isFocused || isHovered) 2.dp else 1.dp,
+            color = when {
+                isFocused || isHovered -> Color.White
+                isAccent -> AuraCyanNeon.copy(alpha = 0.65f)
+                else -> AuraCyanDim.copy(alpha = 0.35f)
+            }
+        ),
+        shadowElevation = if (isFocused || isHovered) 10.dp else 2.dp,
+        modifier = modifier
+            .size(48.dp)
+            .focusable(interactionSource = interactionSource)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgBrush)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(21.dp)
+            )
         }
     }
 }

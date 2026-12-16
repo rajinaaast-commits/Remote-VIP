@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -202,29 +203,27 @@ fun FloatingKeyboardScreen(
         ),
         shadowElevation = 24.dp,
         modifier = modifier
-            .width(620.dp)
+            .width(440.dp)
             .wrapContentHeight()
             .testTag("floating_keyboard_screen_container")
             .shadow(16.dp, RoundedCornerShape(24.dp))
     ) {
         Column(
-            modifier = Modifier.padding(18.dp)
+            modifier = Modifier.padding(14.dp)
         ) {
             // ==========================================
-            // HEADER: Back Navigation, Title & Quick Actions
+            // HEADER: Compact Icon Logos, Title & Quick Actions
             // ==========================================
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Navigation buttons
+                // Navigation icon logos (no text clutter)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Back to Remote Panel Button
-                    KeyboardKeyButton(
-                        label = "← PANEL",
-                        isSpecial = true,
-                        isSmall = true,
+                    AuraPremiumLogoTile(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Remote Panel",
                         onClick = {
                             onInteraction()
                             onBackToPanel()
@@ -232,11 +231,10 @@ fun FloatingKeyboardScreen(
                         testTag = "kb_btn_back_to_panel"
                     )
 
-                    // Home Button: Closes all apps and toggles to TV home screen
-                    KeyboardKeyButton(
-                        label = "⌂ HOME",
+                    AuraPremiumLogoTile(
+                        icon = Icons.Default.Home,
+                        contentDescription = "TV Home",
                         isAccent = true,
-                        isSmall = true,
                         onClick = {
                             onInteraction()
                             onHomeAction()

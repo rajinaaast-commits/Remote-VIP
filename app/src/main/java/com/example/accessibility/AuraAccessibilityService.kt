@@ -2,9 +2,11 @@ package com.example.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Path
 import android.os.Bundle
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -133,6 +135,73 @@ class AuraAccessibilityService : AccessibilityService() {
                 Log.d(TAG, "AuraAccessibilityService is not currently bound/active.")
                 false
             }
+        }
+
+        /**
+         * Computes screen-space horizontal swipe start/end points for right-side or left-side video swiping.
+         */
+        fun computeHorizontalSwipeCoordinates(
+            screenWidth: Int,
+            screenHeight: Int,
+            swipeToRightVideo: Boolean = true
+        ): Pair<Pair<Float, Float>, Pair<Float, Float>> {
+            val safeW = screenWidth.coerceAtLeast(320).toFloat()
+            val safeH = screenHeight.coerceAtLeast(240).toFloat()
+            val y = safeH * 0.50f
+            return if (swipeToRightVideo) {
+                // Swipe finger right-to-left so the video on the right side moves into view
+                (safeW * 0.78f to y) to (safeW * 0.22f to y)
+            } else {
+                (safeW * 0.22f to y) to (safeW * 0.78f to y)
+            }
+        }
+
+        /**
+         * Swipes toward the right-side video (e.g., YouTube TV carousel / Up Next / Shorts)
+         * via Accessibility GestureDescription and scrollable-node fallback.
+         */
+        fun performRightSideVideoSwipe(context: Context? = null): Boolean {
+            val service = currentInstance?.get() ?: return false
+            var dispatched = false
+
+            try {
+                val dm = (context ?: service).resources.displayMetrics
+                val (start, end) = computeHorizontalSwipeCoordinates(
+                    screenWidth = dm.widthPixels,
+                    screenHeight = dm.heightPixels,
+                    swipeToRightVideo = true
+                )
+                val path = Path().apply {
+                    moveTo(start.first, start.second)
+                    lineTo(end.first, end.second)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0L, 220L)
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                dispatched = service.dispatchGesture(gesture, null, null)
+                Log.d(TAG, "Dispatched right-side video swipe gesture: $dispatched")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to dispatch right-side swipe gesture", e)
+            }
+
+            // Fallback / reinforcement for D-pad / Leanback scrollable shelves
+            if (!dispatched) {
+                try {
+                    val windows = service.windows
+                    for (win in windows) {
+                        val root = win.root ?: continue
+                        if (isOverlayWindow(win, root, service)) continue
+                        val scrollable = findNodeRecursive(root) { it.isScrollable }
+                        if (scrollable != null) {
+                            dispatched = scrollable.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                            if (dispatched) break
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "Scrollable fallback error", e)
+                }
+            }
+
+            return dispatched
         }
 
         /**

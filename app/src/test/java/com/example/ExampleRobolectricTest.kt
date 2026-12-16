@@ -4,6 +4,16 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.test.core.app.ApplicationProvider
 import com.example.media.TvMediaController
 import com.example.overlay.DraggableOverlayContainer
@@ -165,5 +175,204 @@ class ExampleRobolectricTest {
     val mediaController = TvMediaController(context)
     val result = mediaController.playPause()
     assertEquals("PLAY/PAUSE", result.actionName)
+  }
+
+  @Test
+  fun `overlayLifecycleOwner transitions cleanly and attaches ViewTree owners to root container`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val owner = com.example.overlay.OverlayLifecycleOwner()
+    assertEquals(androidx.lifecycle.Lifecycle.State.CREATED, owner.lifecycle.currentState)
+
+    owner.start()
+    assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, owner.lifecycle.currentState)
+
+    val container = DraggableOverlayContainer(context)
+    container.setViewTreeLifecycleOwner(owner)
+    container.setViewTreeViewModelStoreOwner(owner)
+    container.setViewTreeSavedStateRegistryOwner(owner)
+
+    assertEquals(owner, container.findViewTreeLifecycleOwner())
+    assertEquals(owner, container.findViewTreeViewModelStoreOwner())
+    assertEquals(owner, container.findViewTreeSavedStateRegistryOwner())
+
+    owner.destroy()
+    assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, owner.lifecycle.currentState)
+    // Calling destroy again must be idempotent and never crash
+    owner.destroy()
+  }
+
+  @Test
+  fun `videoDurationDetector accurately detects videos longer than 4 minutes`() {
+    val fourMinExactMs = 4L * 60L * 1000L // 240,000 ms
+    val overFourMinMs = fourMinExactMs + 1L // 240,001 ms
+
+    assertFalse(com.example.video.VideoDurationDetector.isLongVideo(-1L))
+    assertFalse(com.example.video.VideoDurationDetector.isLongVideo(120_000L))
+    assertFalse(com.example.video.VideoDurationDetector.isLongVideo(fourMinExactMs))
+    assertTrue(com.example.video.VideoDurationDetector.isLongVideo(overFourMinMs))
+
+    assertEquals(
+      com.example.video.VideoDurationCategory.PROBING,
+      com.example.video.VideoDurationDetector.classifyDuration(-1L)
+    )
+    assertEquals(
+      com.example.video.VideoDurationCategory.SHORT_OR_STANDARD,
+      com.example.video.VideoDurationDetector.classifyDuration(fourMinExactMs)
+    )
+    assertEquals(
+      com.example.video.VideoDurationCategory.LONG_OVER_4_MIN,
+      com.example.video.VideoDurationDetector.classifyDuration(overFourMinMs)
+    )
+
+    assertEquals("--:--", com.example.video.VideoDurationDetector.formatDuration(-1L))
+    assertEquals("00:59", com.example.video.VideoDurationDetector.formatDuration(59_000L))
+    assertEquals("04:01", com.example.video.VideoDurationDetector.formatDuration(241_000L))
+    assertEquals("1:01:01", com.example.video.VideoDurationDetector.formatDuration(3_661_000L))
+
+    assertTrue(com.example.video.VideoDurationDetector.isVideoFile("movie.mkv", null))
+    assertTrue(com.example.video.VideoDurationDetector.isVideoFile("stream.m3u8", null))
+    assertTrue(com.example.video.VideoDurationDetector.isVideoFile("unknown", "video/mp4"))
+    assertFalse(com.example.video.VideoDurationDetector.isVideoFile("readme.txt", "text/plain"))
+  }
+
+  @Test
+  fun `videoDurationDetector filters and counts long videos`() {
+    val items = listOf(
+      com.example.video.VideoItem(
+        id = "1",
+        title = "Short Clip",
+        uri = android.net.Uri.parse("content://videos/1"),
+        durationMs = 95_000L
+      ),
+      com.example.video.VideoItem(
+        id = "2",
+        title = "Documentary 12m",
+        uri = android.net.Uri.parse("content://videos/2"),
+        durationMs = 720_000L
+      ),
+      com.example.video.VideoItem(
+        id = "3",
+        title = "Exact 4m",
+        uri = android.net.Uri.parse("content://videos/3"),
+        durationMs = 240_000L
+      ),
+      com.example.video.VideoItem(
+        id = "4",
+        title = "Movie 45m",
+        uri = android.net.Uri.parse("content://videos/4"),
+        durationMs = 2_700_000L
+      )
+    )
+
+    assertEquals(2, com.example.video.VideoDurationDetector.countLongVideos(items))
+    assertEquals(4, com.example.video.VideoDurationDetector.filterVideos(items, onlyLongVideos = false).size)
+    val longOnly = com.example.video.VideoDurationDetector.filterVideos(items, onlyLongVideos = true)
+    assertEquals(2, longOnly.size)
+    assertEquals(listOf("2", "4"), longOnly.map { it.id })
+  }
+
+  @Test
+  fun `videoPlaybackPositionStore saves restores and resets near end`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = com.example.video.VideoPlaybackPositionStore(context)
+    val id = "content://test/long_video_99"
+    store.clearPosition(id)
+
+    store.savePosition(id, positionMs = 150_000L, durationMs = 600_000L)
+    assertEquals(150_000L, store.getPosition(id))
+
+    // Near end (< 10s left) should clear resume position back to 0
+    store.savePosition(id, positionMs = 595_000L, durationMs = 600_000L)
+    assertEquals(0L, store.getPosition(id))
+  }
+
+  @Test
+  fun `activePlayerBridge routes media events to registered player`() {
+    var toggled = 0
+    var nextCount = 0
+    var prevCount = 0
+    val controls = object : com.example.video.ActivePlayerBridge.PlayerControls {
+      override fun togglePlayPause() { toggled++ }
+      override fun playNext() { nextCount++ }
+      override fun playPrevious() { prevCount++ }
+    }
+
+    com.example.video.ActivePlayerBridge.register(controls)
+    assertTrue(com.example.video.ActivePlayerBridge.dispatchPlayPause())
+    assertTrue(com.example.video.ActivePlayerBridge.dispatchNext())
+    assertTrue(com.example.video.ActivePlayerBridge.dispatchPrevious())
+    assertEquals(1, toggled)
+    assertEquals(1, nextCount)
+    assertEquals(1, prevCount)
+
+    com.example.video.ActivePlayerBridge.unregister(controls)
+    assertFalse(com.example.video.ActivePlayerBridge.dispatchPlayPause())
+  }
+
+  @Test
+  fun `computeHorizontalSwipeCoordinates computes right-side video swipe path`() {
+    val (start, end) = com.example.accessibility.AuraAccessibilityService.computeHorizontalSwipeCoordinates(
+      screenWidth = 1920,
+      screenHeight = 1080,
+      swipeToRightVideo = true
+    )
+    assertTrue(start.first > end.first)
+    assertEquals(1920f * 0.78f, start.first, 1f)
+    assertEquals(1920f * 0.22f, end.first, 1f)
+    assertEquals(540f, start.second, 1f)
+    assertEquals(540f, end.second, 1f)
+  }
+
+  @get:org.junit.Rule
+  val composeTestRule = androidx.compose.ui.test.junit4.createComposeRule()
+
+  @Test
+  fun `expandedRemotePanel is compact icon-only with next and right swipe logos`() {
+    var nextClicked = 0
+    var rightSwipeClicked = 0
+    var homeClicked = 0
+    var backClicked = 0
+    var minimizeClicked = 0
+
+    composeTestRule.setContent {
+      com.example.ui.theme.AuraRemoteTheme {
+        com.example.ui.ExpandedRemotePanel(
+          secondsRemaining = 30,
+          volumeStatus = com.example.volume.VolumeStatus(5, 15, 33, false, false, "Ready"),
+          onVolumeUp = {},
+          onVolumeDown = {},
+          onToggleMute = {},
+          onOpenKeyboard = {},
+          onMinimize = { minimizeClicked++ },
+          onHomeAction = { homeClicked++ },
+          onTvBackAction = { backClicked++ },
+          onMediaNext = { nextClicked++ },
+          onRightSwipe = { rightSwipeClicked++ },
+          onResetPosition = {},
+          onCloseService = {}
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    // Ensure verbose text labels are NOT rendered on the compact overlay panel
+    composeTestRule.onNode(androidx.compose.ui.test.hasText("MINIMIZE", ignoreCase = true)).assertDoesNotExist()
+    composeTestRule.onNode(androidx.compose.ui.test.hasText("TV BACK", ignoreCase = true)).assertDoesNotExist()
+    composeTestRule.onNode(androidx.compose.ui.test.hasText("HOME", ignoreCase = true)).assertDoesNotExist()
+
+    // Verify all icon-only premium logos exist and respond to clicks
+    composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_panel_media_next")).performClick()
+    composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_panel_right_swipe")).performClick()
+    composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_tv_home")).performClick()
+    composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_tv_app_back")).performClick()
+    composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_minimize")).performClick()
+
+    composeTestRule.waitForIdle()
+    assertEquals(1, nextClicked)
+    assertEquals(1, rightSwipeClicked)
+    assertEquals(1, homeClicked)
+    assertEquals(1, backClicked)
+    assertEquals(1, minimizeClicked)
   }
 }

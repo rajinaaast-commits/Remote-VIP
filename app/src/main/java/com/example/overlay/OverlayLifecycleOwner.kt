@@ -16,17 +16,23 @@ class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateReg
     private val appViewModelStore = ViewModelStore()
 
     init {
+        savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(Bundle())
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
 
     fun start() {
+        if (lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
     fun destroy() {
-        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        if (lifecycleRegistry.currentState != Lifecycle.State.INITIALIZED &&
+            lifecycleRegistry.currentState != Lifecycle.State.DESTROYED
+        ) {
+            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        }
         appViewModelStore.clear()
     }
 

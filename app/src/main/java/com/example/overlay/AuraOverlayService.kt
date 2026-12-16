@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -37,6 +38,7 @@ import com.example.media.TvMediaController
 import com.example.ui.OverlayDisplayMode
 import com.example.ui.TvDynamicBubbleView
 import com.example.ui.theme.AuraRemoteTheme
+import com.example.video.ActivePlayerBridge
 import com.example.volume.TvVolumeController
 import com.example.volume.VolumeStatus
 import kotlinx.coroutines.CoroutineScope
@@ -97,18 +99,28 @@ class AuraOverlayService : Service() {
         var isRunning: Boolean = false
             private set
 
-        fun start(context: Context) {
-            val intent = Intent(context, AuraOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        fun start(context: Context): Boolean {
+            return try {
+                val intent = Intent(context, AuraOverlayService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start AuraOverlayService", e)
+                false
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, AuraOverlayService::class.java)
-            context.stopService(intent)
+            try {
+                val intent = Intent(context, AuraOverlayService::class.java)
+                context.stopService(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to stop AuraOverlayService", e)
+            }
         }
 
         /**
@@ -122,13 +134,17 @@ class AuraOverlayService : Service() {
                     service.handleModeChange(OverlayDisplayMode.FLOATING_KEYBOARD)
                 }
             } else {
-                val intent = Intent(context, AuraOverlayService::class.java).apply {
-                    action = ACTION_OPEN_KEYBOARD
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
+                try {
+                    val intent = Intent(context, AuraOverlayService::class.java).apply {
+                        action = ACTION_OPEN_KEYBOARD
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startForegroundService(intent)
+                    } else {
+                        context.startService(intent)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to trigger floating keyboard service", e)
                 }
             }
         }
@@ -208,7 +224,7 @@ class AuraOverlayService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.overlay_notification_title))
             .setContentText(getString(R.string.overlay_notification_text))
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_aura)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -219,10 +235,17 @@ class AuraOverlayService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to promote service to foreground", e)
+            stopSelf()
+        }
     }
 
     private fun initOverlayView() {
+        if (overlayContainer != null) return
+
         windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         if (windowManager == null) {
             Log.e(TAG, "WindowManager unavailable")
@@ -230,15 +253,24 @@ class AuraOverlayService : Service() {
             return
         }
 
-        lifecycleOwner = OverlayLifecycleOwner().apply { start() }
+        val owner = OverlayLifecycleOwner().apply { start() }
+        lifecycleOwner = owner
 
+        val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
         val initialX = prefs.getInt(KEY_POS_X, 80)
         val initialY = prefs.getInt(KEY_POS_Y, 80)
+
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
 
         layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
@@ -249,10 +281,10 @@ class AuraOverlayService : Service() {
             y = initialY
         }
 
-        val composeView = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(lifecycleOwner)
-            setViewTreeViewModelStoreOwner(lifecycleOwner)
-            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+        val composeView = ComposeView(themedContext).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
 
             setContent {
                 AuraRemoteTheme {
@@ -282,15 +314,31 @@ class AuraOverlayService : Service() {
                         },
                         onMediaNext = {
                             resetInactivityTimer()
-                            mediaController.skipNext()
+                            if (!ActivePlayerBridge.dispatchNext()) {
+                                mediaController.skipNext()
+                            }
                         },
                         onMediaPrev = {
                             resetInactivityTimer()
-                            mediaController.skipPrevious()
+                            if (!ActivePlayerBridge.dispatchPrevious()) {
+                                mediaController.skipPrevious()
+                            }
                         },
                         onMediaPlayPause = {
                             resetInactivityTimer()
-                            mediaController.playPause()
+                            if (!ActivePlayerBridge.dispatchPlayPause()) {
+                                mediaController.playPause()
+                            }
+                        },
+                        onRightSwipe = {
+                            resetInactivityTimer()
+                            val swiped = AuraAccessibilityService.performRightSideVideoSwipe(this@AuraOverlayService)
+                            if (!swiped) {
+                                mediaController.skipNext()
+                                showTransientFeedback("NEXT VIDEO")
+                            } else {
+                                showTransientFeedback("RIGHT SWIPE")
+                            }
                         },
                         onResetPosition = {
                             resetBubblePosition()
@@ -316,7 +364,10 @@ class AuraOverlayService : Service() {
             }
         }
 
-        val container = DraggableOverlayContainer(this).apply {
+        val container = DraggableOverlayContainer(themedContext).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
             contentDescription = "aura_overlay_root"
             isDragEnabled = true
             dragSlopMultiplier = 1.0f
@@ -418,6 +469,9 @@ class AuraOverlayService : Service() {
             windowManager?.addView(overlayContainer, layoutParams)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to add overlay view to WindowManager", e)
+            overlayContainer = null
+            owner.destroy()
+            lifecycleOwner = null
             stopSelf()
         }
     }
@@ -592,11 +646,12 @@ class AuraOverlayService : Service() {
         if (currentInstance?.get() == this) {
             currentInstance = null
         }
-        prefListener?.let { prefs.unregisterOnSharedPreferenceChangeListener(it) }
+        if (::prefs.isInitialized) {
+            prefListener?.let { prefs.unregisterOnSharedPreferenceChangeListener(it) }
+        }
         stopTimer()
         feedbackJob?.cancel()
         serviceJob.cancel()
-        lifecycleOwner?.destroy()
         if (overlayContainer != null && windowManager != null) {
             try {
                 windowManager?.removeView(overlayContainer)
@@ -605,5 +660,7 @@ class AuraOverlayService : Service() {
             }
             overlayContainer = null
         }
+        lifecycleOwner?.destroy()
+        lifecycleOwner = null
     }
 }

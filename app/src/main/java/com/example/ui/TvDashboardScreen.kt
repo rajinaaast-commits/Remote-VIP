@@ -52,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.DoubleArrow
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
@@ -60,6 +61,8 @@ import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Warning
@@ -117,9 +120,11 @@ import com.example.ui.theme.AuraGreen
 import com.example.ui.theme.AuraKeyBg
 import com.example.ui.theme.AuraRed
 import com.example.ui.theme.AuraSurfaceDark
+import com.example.media.TvMediaController
 import com.example.ui.theme.AuraTextMuted
 import com.example.ui.theme.AuraTextPrimary
 import com.example.ui.theme.AuraTextSecondary
+import com.example.video.ActivePlayerBridge
 import com.example.volume.TvVolumeController
 import com.example.volume.VolumeStatus
 import kotlinx.coroutines.delay
@@ -147,7 +152,7 @@ fun TvDashboardScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("REMOTE LAB", "PERMISSIONS", "1GB RAM & HARDWARE", "TEST REPORT", "TV SETUP GUIDE")
+    val tabTitles = listOf("REMOTE LAB", "VIDEO PLAYER", "PERMISSIONS", "1GB RAM & HARDWARE", "TEST REPORT", "TV SETUP GUIDE")
 
     var isOverlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var isOverlayActive by remember { mutableStateOf(AuraOverlayService.isRunning) }
@@ -211,9 +216,13 @@ fun TvDashboardScreen(
     ) { _ ->
         // Launch overlay regardless; notification permission only affects status bar icon visibility on API 33+
         if (Settings.canDrawOverlays(context)) {
-            AuraOverlayService.start(context)
-            isOverlayActive = true
-            Toast.makeText(context, "Aura Floating Bubble Launched!", Toast.LENGTH_SHORT).show()
+            val started = AuraOverlayService.start(context)
+            isOverlayActive = started
+            Toast.makeText(
+                context,
+                if (started) "Aura Floating Bubble Launched!" else "Unable to launch overlay service on this TV firmware.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -224,7 +233,7 @@ fun TvDashboardScreen(
                 "Please grant 'Display over other apps' in Permissions tab first.",
                 Toast.LENGTH_LONG
             ).show()
-            selectedTab = 1
+            selectedTab = 2
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -232,9 +241,13 @@ fun TvDashboardScreen(
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            AuraOverlayService.start(context)
-            isOverlayActive = true
-            Toast.makeText(context, "Aura Floating Bubble Launched!", Toast.LENGTH_SHORT).show()
+            val started = AuraOverlayService.start(context)
+            isOverlayActive = started
+            Toast.makeText(
+                context,
+                if (started) "Aura Floating Bubble Launched!" else "Unable to launch overlay service on this TV firmware.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -396,14 +409,15 @@ fun TvDashboardScreen(
                         launchOverlayWithNotificationCheck()
                     }
                 )
-                1 -> PermissionsTab(
+                1 -> VideoPlayerTab()
+                2 -> PermissionsTab(
                     context = context,
                     isOverlayGranted = isOverlayGranted,
                     isAccessibilityActive = isAccessibilityActive
                 )
-                2 -> HardwareTab(context = context)
-                3 -> TestReportTab(volumeController = volumeController)
-                4 -> TvSetupGuideTab()
+                3 -> HardwareTab(context = context)
+                4 -> TestReportTab(volumeController = volumeController)
+                5 -> TvSetupGuideTab()
             }
         }
     }
@@ -433,6 +447,7 @@ fun RemoteLabTab(
     onLaunchOverlay: () -> Unit
 ) {
     val context = LocalContext.current
+    val mediaController = remember { TvMediaController(context) }
     var previewOffsetX by remember { mutableFloatStateOf(0f) }
     var previewOffsetY by remember { mutableFloatStateOf(0f) }
     var isInAppBubbleCollapsed by remember { mutableStateOf(false) }
@@ -574,6 +589,40 @@ fun RemoteLabTab(
                             }
                             onModeChange(nextMode)
                         },
+                        onMediaNext = {
+                            onInteraction()
+                            if (!ActivePlayerBridge.dispatchNext()) {
+                                mediaController.skipNext()
+                            }
+                            Toast.makeText(context, "Next Video dispatched ⏭", Toast.LENGTH_SHORT).show()
+                        },
+                        onMediaPrev = {
+                            onInteraction()
+                            if (!ActivePlayerBridge.dispatchPrevious()) {
+                                mediaController.skipPrevious()
+                            }
+                            Toast.makeText(context, "Previous Video dispatched ⏮", Toast.LENGTH_SHORT).show()
+                        },
+                        onMediaPlayPause = {
+                            onInteraction()
+                            if (!ActivePlayerBridge.dispatchPlayPause()) {
+                                mediaController.playPause()
+                            }
+                        },
+                        onRightSwipe = {
+                            onInteraction()
+                            val swiped = AuraAccessibilityService.performRightSideVideoSwipe(context)
+                            if (swiped) {
+                                Toast.makeText(context, "Swiped to Right-Side Video ⏩", Toast.LENGTH_SHORT).show()
+                            } else {
+                                mediaController.skipNext()
+                                Toast.makeText(
+                                    context,
+                                    "Sent Next Video key (enable Accessibility for touch swipe gesture).",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
                         onResetPosition = {
                             previewOffsetX = 0f
                             previewOffsetY = 0f
@@ -611,7 +660,7 @@ fun RemoteLabTab(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "30-Second Rule: Interacting with any key, button, or volume resets countdown to 30. One-click Home toggles straight to Home screen.",
+                        text = "30-Second Rule: Clicking any logo tile resets countdown. Floating overlay stays compact with icon logos.",
                         color = AuraTextMuted,
                         fontSize = 11.sp
                     )
@@ -627,6 +676,125 @@ fun RemoteLabTab(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // YouTube TV Next Video & Right-Side Video Swipe Controls Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
+                border = BorderStroke(1.5.dp, AuraCyanNeon.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_youtube_tv_controls")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "YouTube TV Next Video",
+                                tint = AuraCyanNeon,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "YOUTUBE ON TV • VIDEO NAVIGATOR",
+                                color = AuraCyanNeon,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Skip to Next Video or perform a Right-Side Video Swipe across YouTube TV rows, Shorts, or Up-Next queues.",
+                        color = AuraTextSecondary,
+                        fontSize = 11.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TvRemoteButton(
+                            text = "NEXT VIDEO",
+                            icon = Icons.Default.SkipNext,
+                            isAccent = true,
+                            isSmall = true,
+                            onClick = {
+                                if (!ActivePlayerBridge.dispatchNext()) {
+                                    mediaController.skipNext()
+                                }
+                                Toast.makeText(context, "Sent Next Video ⏭", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "btn_dash_youtube_next_video"
+                        )
+                        TvRemoteButton(
+                            text = "RIGHT SWIPE",
+                            icon = Icons.Default.DoubleArrow,
+                            isAccent = true,
+                            isSmall = true,
+                            onClick = {
+                                val swiped = AuraAccessibilityService.performRightSideVideoSwipe(context)
+                                if (swiped) {
+                                    Toast.makeText(context, "Right-Side Video Swipe dispatched ⏩", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    mediaController.skipNext()
+                                    Toast.makeText(
+                                        context,
+                                        "Enable Accessibility in Permissions for cross-app swipe; sent Next Video fallback.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "btn_dash_youtube_right_swipe"
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TvRemoteButton(
+                            text = "PREV VIDEO",
+                            icon = Icons.Default.SkipPrevious,
+                            isSecondary = true,
+                            isSmall = true,
+                            onClick = {
+                                if (!ActivePlayerBridge.dispatchPrevious()) {
+                                    mediaController.skipPrevious()
+                                }
+                                Toast.makeText(context, "Sent Previous Video ⏮", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "btn_dash_youtube_prev_video"
+                        )
+                        TvRemoteButton(
+                            text = "PLAY / PAUSE",
+                            icon = Icons.Default.PlayArrow,
+                            isSecondary = true,
+                            isSmall = true,
+                            onClick = {
+                                if (!ActivePlayerBridge.dispatchPlayPause()) {
+                                    mediaController.playPause()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "btn_dash_youtube_play_pause"
+                        )
+                    }
+                }
+            }
+
             // Interactive TV Search / Input Box Test Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
