@@ -333,6 +333,7 @@ class ExampleRobolectricTest {
     var homeClicked = 0
     var backClicked = 0
     var minimizeClicked = 0
+    var boostClicked = 0
 
     composeTestRule.setContent {
       com.example.ui.theme.AuraRemoteTheme {
@@ -348,6 +349,7 @@ class ExampleRobolectricTest {
           onTvBackAction = { backClicked++ },
           onMediaNext = { nextClicked++ },
           onRightSwipe = { rightSwipeClicked++ },
+          onBoostMemory = { boostClicked++ },
           onResetPosition = {},
           onCloseService = {}
         )
@@ -367,6 +369,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_tv_home")).performClick()
     composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_tv_app_back")).performClick()
     composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_minimize")).performClick()
+    composeTestRule.onNode(androidx.compose.ui.test.hasTestTag("btn_panel_boost_memory")).performClick()
 
     composeTestRule.waitForIdle()
     assertEquals(1, nextClicked)
@@ -374,5 +377,26 @@ class ExampleRobolectricTest {
     assertEquals(1, homeClicked)
     assertEquals(1, backClicked)
     assertEquals(1, minimizeClicked)
+    assertEquals(1, boostClicked)
+  }
+
+  @Test
+  fun `tvMemoryCacheOptimizer measures and clears app cache cleanly`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val tempSubdir = java.io.File(context.cacheDir, "test_cache_dir").apply { mkdirs() }
+    val tempFile = java.io.File(tempSubdir, "video_thumb.tmp")
+    tempFile.writeBytes(ByteArray(4096) { 1 })
+
+    assertEquals("0 KB", com.example.optimization.TvMemoryCacheOptimizer.formatBytes(0L))
+    assertEquals("4.0 KB", com.example.optimization.TvMemoryCacheOptimizer.formatBytes(4096L))
+
+    val beforeBytes = com.example.optimization.TvMemoryCacheOptimizer.measureTotalAppCacheBytes(context)
+    assertTrue(beforeBytes >= 4096L)
+
+    val report = com.example.optimization.TvMemoryCacheOptimizer.optimizeTvPerformance(context)
+    assertTrue(report.cacheClearedBytes >= 4096L)
+    assertFalse(tempFile.exists())
+    assertEquals(0L, com.example.optimization.TvMemoryCacheOptimizer.measureTotalAppCacheBytes(context))
+    assertTrue(report.toSummaryText().contains("Cleared"))
   }
 }

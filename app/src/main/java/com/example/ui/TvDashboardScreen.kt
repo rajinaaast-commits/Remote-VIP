@@ -50,7 +50,9 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.DoubleArrow
 import androidx.compose.material.icons.filled.Home
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -121,6 +124,9 @@ import com.example.ui.theme.AuraKeyBg
 import com.example.ui.theme.AuraRed
 import com.example.ui.theme.AuraSurfaceDark
 import com.example.media.TvMediaController
+import com.example.optimization.MemorySnapshot
+import com.example.optimization.OptimizationResult
+import com.example.optimization.TvMemoryCacheOptimizer
 import com.example.ui.theme.AuraTextMuted
 import com.example.ui.theme.AuraTextPrimary
 import com.example.ui.theme.AuraTextSecondary
@@ -200,14 +206,18 @@ fun TvDashboardScreen(
         }
     }
 
-    // Periodically refresh permission states
+    // Low-overhead state check (only triggers recomposition when values actually change)
     LaunchedEffect(Unit) {
         while (true) {
-            isOverlayGranted = Settings.canDrawOverlays(context)
-            isOverlayActive = AuraOverlayService.isRunning
-            isAccessibilityActive = AuraAccessibilityService.isServiceRunning()
-            volumeStatus = volumeController.getStatus()
-            delay(1500L)
+            val nextOverlayGranted = Settings.canDrawOverlays(context)
+            val nextOverlayActive = AuraOverlayService.isRunning
+            val nextAccessibilityActive = AuraAccessibilityService.isServiceRunning()
+            val nextVolume = volumeController.getStatus()
+            if (isOverlayGranted != nextOverlayGranted) isOverlayGranted = nextOverlayGranted
+            if (isOverlayActive != nextOverlayActive) isOverlayActive = nextOverlayActive
+            if (isAccessibilityActive != nextAccessibilityActive) isAccessibilityActive = nextAccessibilityActive
+            if (volumeStatus != nextVolume) volumeStatus = nextVolume
+            delay(3000L)
         }
     }
 
@@ -315,7 +325,23 @@ fun TvDashboardScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    TvRemoteButton(
+                        text = "BOOST RAM",
+                        icon = Icons.Default.Bolt,
+                        isSecondary = true,
+                        isSmall = true,
+                        onClick = {
+                            scope.launch {
+                                val report = TvMemoryCacheOptimizer.optimizeTvPerformance(context)
+                                Toast.makeText(context, report.toSummaryText(), Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        testTag = "btn_header_boost_memory"
+                    )
+
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     TvRemoteButton(
                         text = if (isOverlayActive) "STOP OVERLAY" else "LAUNCH OVERLAY",
@@ -447,6 +473,7 @@ fun RemoteLabTab(
     onLaunchOverlay: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val mediaController = remember { TvMediaController(context) }
     var previewOffsetX by remember { mutableFloatStateOf(0f) }
     var previewOffsetY by remember { mutableFloatStateOf(0f) }
@@ -621,6 +648,13 @@ fun RemoteLabTab(
                                     "Sent Next Video key (enable Accessibility for touch swipe gesture).",
                                     Toast.LENGTH_SHORT
                                 ).show()
+                            }
+                        },
+                        onBoostMemory = {
+                            onInteraction()
+                            scope.launch {
+                                val report = TvMemoryCacheOptimizer.optimizeTvPerformance(context)
+                                Toast.makeText(context, report.toSummaryText(), Toast.LENGTH_SHORT).show()
                             }
                         },
                         onResetPosition = {
@@ -1677,25 +1711,18 @@ fun PermissionCard(
 }
 
 /**
- * Tab 2: 1 GB RAM & Hardware Monitor
+ * Tab 3: 1 GB RAM, App Cache Cleaner & TV Performance Optimizer
  */
 @Composable
 fun HardwareTab(context: Context) {
-    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val memoryInfo = ActivityManager.MemoryInfo().apply {
-        activityManager?.getMemoryInfo(this)
+    val scope = rememberCoroutineScope()
+    var snapshot by remember { mutableStateOf(TvMemoryCacheOptimizer.captureSnapshotSync(context)) }
+    var lastOptimization by remember { mutableStateOf<OptimizationResult?>(null) }
+    var isOptimizing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        snapshot = TvMemoryCacheOptimizer.captureSnapshot(context)
     }
-
-    val totalRamMb = (memoryInfo.totalMem / (1024 * 1024)).toInt()
-    val availRamMb = (memoryInfo.availMem / (1024 * 1024)).toInt()
-    val usedRamMb = (totalRamMb - availRamMb).coerceAtLeast(0)
-    val usedPercent = if (totalRamMb > 0) ((usedRamMb.toFloat() / totalRamMb) * 100).toInt() else 0
-
-    val runtime = Runtime.getRuntime()
-    val maxHeapMb = (runtime.maxMemory() / (1024 * 1024)).toInt()
-    val totalHeapMb = (runtime.totalMemory() / (1024 * 1024)).toInt()
-    val freeHeapMb = (runtime.freeMemory() / (1024 * 1024)).toInt()
-    val usedHeapMb = (totalHeapMb - freeHeapMb).coerceAtLeast(0)
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1703,16 +1730,155 @@ fun HardwareTab(context: Context) {
     ) {
         item {
             Text(
-                text = "HAIER 43-INCH TV HARDWARE & LOW RAM OPTIMIZATION",
+                text = "HAIER 43-INCH TV OPTIMIZER, CACHE CLEANER & 1 GB RAM AUDIT",
                 color = AuraCyanNeon,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Target Hardware: 1 GB RAM, 16 GB Internal Storage. Real telemetry from Android OS.",
+                text = "Clear all app cache files, trim background bloat, and reclaim free RAM for smoother video playback & UI upscaling.",
                 color = AuraTextSecondary,
                 fontSize = 13.sp
             )
+        }
+
+        // 1-Click TV Cache & Memory Booster Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = AuraSurfaceDark),
+                border = BorderStroke(1.5.dp, AuraCyanNeon.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_tv_optimizer")
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.CleaningServices,
+                                contentDescription = "TV Cache & Memory Cleaner",
+                                tint = AuraCyanNeon,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "CACHE & MEMORY BOOSTER (TV SMOOTHNESS)",
+                                color = AuraCyanNeon,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (snapshot.isLowMemory) AuraRed.copy(alpha = 0.2f) else AuraGreen.copy(alpha = 0.2f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (snapshot.isLowMemory) "LOW RAM PRESSURE" else "SMOOTH & OPTIMIZED",
+                                color = if (snapshot.isLowMemory) AuraRed else AuraGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatBox(
+                            label = "App Cache Size",
+                            value = TvMemoryCacheOptimizer.formatBytes(snapshot.appCacheBytes),
+                            modifier = Modifier.weight(1f),
+                            highlight = if (snapshot.appCacheBytes > 1024 * 1024) AuraAmber else AuraGreen
+                        )
+                        StatBox(
+                            label = "Free TV RAM",
+                            value = "${snapshot.availRamMb} MB",
+                            modifier = Modifier.weight(1f),
+                            highlight = AuraCyanNeon
+                        )
+                        StatBox(
+                            label = "App Heap Used",
+                            value = "${snapshot.appUsedHeapMb} MB",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (lastOptimization != null) {
+                        val report = lastOptimization!!
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AuraGreen.copy(alpha = 0.14f))
+                                .border(1.dp, AuraGreen.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "✓ ${report.toSummaryText()} (Heap reclaimed: ${report.heapReclaimedMb} MB)",
+                                color = AuraGreen,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("text_optimization_result")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TvRemoteButton(
+                            text = if (isOptimizing) "OPTIMIZING..." else "CLEAR CACHE & FREE MEMORY",
+                            icon = Icons.Default.Bolt,
+                            isAccent = true,
+                            onClick = {
+                                if (!isOptimizing) {
+                                    scope.launch {
+                                        isOptimizing = true
+                                        val report = TvMemoryCacheOptimizer.optimizeTvPerformance(context)
+                                        lastOptimization = report
+                                        snapshot = report.afterSnapshot
+                                        isOptimizing = false
+                                        Toast.makeText(context, report.toSummaryText(), Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1.3f),
+                            testTag = "btn_optimize_clear_cache_ram"
+                        )
+
+                        TvRemoteButton(
+                            text = "TV STORAGE CACHE",
+                            icon = Icons.Default.Storage,
+                            isSecondary = true,
+                            onClick = {
+                                if (!TvMemoryCacheOptimizer.openSystemStorageSettings(context)) {
+                                    Toast.makeText(
+                                        context,
+                                        "Open TV Settings -> Device Preferences -> Storage -> Cached data",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "btn_open_tv_storage_settings"
+                        )
+                    }
+                }
+            }
         }
 
         // Live RAM Stats Card
@@ -1736,14 +1902,14 @@ fun HardwareTab(context: Context) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        StatBox("Total RAM", "$totalRamMb MB", Modifier.weight(1f))
-                        StatBox("Available RAM", "$availRamMb MB", Modifier.weight(1f))
-                        StatBox("RAM Usage", "$usedPercent%", Modifier.weight(1f))
+                        StatBox("Total RAM", "${snapshot.totalRamMb} MB", Modifier.weight(1f))
+                        StatBox("Available RAM", "${snapshot.availRamMb} MB", Modifier.weight(1f))
+                        StatBox("RAM Usage", "${snapshot.usedPercent}%", Modifier.weight(1f))
                         StatBox(
                             "Low RAM Alert",
-                            if (memoryInfo.lowMemory) "YES (CRITICAL)" else "NO (HEALTHY)",
+                            if (snapshot.isLowMemory) "YES (CRITICAL)" else "NO (HEALTHY)",
                             Modifier.weight(1f),
-                            highlight = if (memoryInfo.lowMemory) AuraRed else AuraGreen
+                            highlight = if (snapshot.isLowMemory) AuraRed else AuraGreen
                         )
                     }
 
@@ -1760,9 +1926,9 @@ fun HardwareTab(context: Context) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        StatBox("App Allocated Heap", "$usedHeapMb MB", Modifier.weight(1f))
-                        StatBox("Max Heap Limit", "$maxHeapMb MB", Modifier.weight(1f))
-                        StatBox("Free Heap", "$freeHeapMb MB", Modifier.weight(1f))
+                        StatBox("App Allocated Heap", "${snapshot.appUsedHeapMb} MB", Modifier.weight(1f))
+                        StatBox("Max Heap Limit", "${snapshot.appMaxHeapMb} MB", Modifier.weight(1f))
+                        StatBox("Free Heap", "${snapshot.appFreeHeapMb} MB", Modifier.weight(1f))
                     }
                 }
             }
@@ -1784,11 +1950,11 @@ fun HardwareTab(context: Context) {
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    BulletPoint("Zero Heavy Background SDKs: No ad networks, analytics bloat, or remote polling engines.")
-                    BulletPoint("Strict Garbage Collector Hygiene: Floating views recycle memory immediately upon dismissal.")
-                    BulletPoint("Non-blocking Coroutines: 30s timer runs on lightweight Main Dispatcher job, cancelled on stop.")
-                    BulletPoint("Native AudioManager APIs: Direct Android OS volume control with 80ms debounce rate-limiting.")
-                    BulletPoint("Compact APK Footprint: Lightweight native assets and vector drawables.")
+                    BulletPoint("8 MB Capped Media3 Buffer: Prevents HD/4K buffering spikes on 1 GB RAM TVs.")
+                    BulletPoint("ComponentCallbacks2 Trim: Releases memory automatically under OS low-memory pressure.")
+                    BulletPoint("Change-Aware UI Polling: Skips redundant Compose recompositions when telemetry is steady.")
+                    BulletPoint("Memoized Overlay Brushes: Eliminates per-frame object allocation in floating bubble & tiles.")
+                    BulletPoint("One-Tap Cache & Process Trimmer: Reclaims disk cache and trims dormant background apps.")
                 }
             }
         }

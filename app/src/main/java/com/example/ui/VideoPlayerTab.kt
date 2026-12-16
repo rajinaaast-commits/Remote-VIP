@@ -175,15 +175,18 @@ fun VideoPlayerTab() {
     var isUserScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
 
-    // 1GB RAM tuned LoadControl for Haier 43" Android TV
+    // 1GB RAM tuned LoadControl for Haier 43" Android TV smooth playback & upscaling
     val player = remember {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                10_000, // minBufferMs
-                25_000, // maxBufferMs
-                1_500,  // bufferForPlaybackMs
-                3_000   // bufferForPlaybackAfterRebufferMs
+                8_000,  // minBufferMs
+                20_000, // maxBufferMs
+                1_200,  // bufferForPlaybackMs
+                2_500   // bufferForPlaybackAfterRebufferMs
             )
+            .setTargetBufferBytes(8 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(2_000, false)
             .build()
 
         ExoPlayer.Builder(context)

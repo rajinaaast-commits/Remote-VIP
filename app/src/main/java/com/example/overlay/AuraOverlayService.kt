@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -18,6 +19,7 @@ import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +37,7 @@ import com.example.accessibility.AuraAccessibilityService
 import com.example.keyboard.FloatingKeyboardState
 import com.example.keyboard.KeyboardMoveDirection
 import com.example.media.TvMediaController
+import com.example.optimization.TvMemoryCacheOptimizer
 import com.example.ui.OverlayDisplayMode
 import com.example.ui.TvDynamicBubbleView
 import com.example.ui.theme.AuraRemoteTheme
@@ -340,6 +343,18 @@ class AuraOverlayService : Service() {
                                 showTransientFeedback("RIGHT SWIPE")
                             }
                         },
+                        onBoostMemory = {
+                            resetInactivityTimer()
+                            serviceScope.launch {
+                                val report = TvMemoryCacheOptimizer.optimizeTvPerformance(this@AuraOverlayService)
+                                showTransientFeedback("BOOSTED")
+                                Toast.makeText(
+                                    this@AuraOverlayService,
+                                    report.toSummaryText(),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
                         onResetPosition = {
                             resetBubblePosition()
                         },
@@ -637,6 +652,16 @@ class AuraOverlayService : Service() {
             windowManager?.updateViewLayout(container, params)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update layout params on move", e)
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if (displayMode != OverlayDisplayMode.MINIMIZED_BUBBLE) {
+                handleModeChange(OverlayDisplayMode.MINIMIZED_BUBBLE)
+            }
+            TvMemoryCacheOptimizer.trimLightweightMemory()
         }
     }
 

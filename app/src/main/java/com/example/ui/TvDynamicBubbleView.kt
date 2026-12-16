@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DoubleArrow
@@ -135,6 +136,7 @@ fun TvDynamicBubbleView(
     onMediaPrev: () -> Unit = {},
     onMediaPlayPause: () -> Unit = {},
     onRightSwipe: () -> Unit = {},
+    onBoostMemory: () -> Unit = {},
     onMoveKeyboard: (KeyboardMoveDirection) -> Unit = {},
     onSubmitText: (String) -> Unit = {},
     onModeChange: (OverlayDisplayMode) -> Unit,
@@ -254,6 +256,10 @@ fun TvDynamicBubbleView(
                     onRightSwipe = {
                         onInteraction()
                         onRightSwipe()
+                    },
+                    onBoostMemory = {
+                        onInteraction()
+                        onBoostMemory()
                     },
                     onResetPosition = {
                         onInteraction()
@@ -637,6 +643,7 @@ fun ExpandedRemotePanel(
     onMediaPrev: () -> Unit = {},
     onMediaPlayPause: () -> Unit = {},
     onRightSwipe: () -> Unit = {},
+    onBoostMemory: () -> Unit = {},
     onResetPosition: () -> Unit,
     onCloseService: () -> Unit
 ) {
@@ -662,14 +669,18 @@ fun ExpandedRemotePanel(
         Modifier
     }
 
+    val panelBorderBrush = remember {
+        Brush.linearGradient(
+            listOf(AuraCyanNeon.copy(alpha = 0.85f), AuraCyanDim.copy(alpha = 0.35f), AuraCyanNeon.copy(alpha = 0.7f))
+        )
+    }
+
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color(0xFF0B1222).copy(alpha = bubbleOpacity.coerceIn(0.25f, 1f)),
         border = BorderStroke(
             width = 1.5.dp,
-            brush = Brush.linearGradient(
-                listOf(AuraCyanNeon.copy(alpha = 0.85f), AuraCyanDim.copy(alpha = 0.35f), AuraCyanNeon.copy(alpha = 0.7f))
-            )
+            brush = panelBorderBrush
         ),
         shadowElevation = 18.dp,
         modifier = Modifier
@@ -861,10 +872,11 @@ fun ExpandedRemotePanel(
                     testTag = "btn_minimize"
                 )
                 AuraPremiumLogoTile(
-                    icon = Icons.Default.Remove,
-                    contentDescription = "Collapse",
-                    onClick = onMinimize,
-                    testTag = "btn_collapse_panel"
+                    icon = Icons.Default.Bolt,
+                    contentDescription = "Clear Cache and Free Memory",
+                    isAccent = true,
+                    onClick = onBoostMemory,
+                    testTag = "btn_panel_boost_memory"
                 )
             }
         }
@@ -888,10 +900,13 @@ fun AuraPremiumLogoTile(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val bgBrush = when {
-        isFocused || isHovered -> Brush.linearGradient(listOf(AuraCyanNeon, Color(0xFF38BDF8)))
-        isAccent -> Brush.linearGradient(listOf(Color(0xFF132D46), Color(0xFF0E1D33)))
-        else -> Brush.linearGradient(listOf(Color(0xFF172136), Color(0xFF101829)))
+    val isHighlighted = isFocused || isHovered
+    val bgBrush = remember(isHighlighted, isAccent) {
+        when {
+            isHighlighted -> Brush.linearGradient(listOf(AuraCyanNeon, Color(0xFF38BDF8)))
+            isAccent -> Brush.linearGradient(listOf(Color(0xFF132D46), Color(0xFF0E1D33)))
+            else -> Brush.linearGradient(listOf(Color(0xFF172136), Color(0xFF101829)))
+        }
     }
 
     val iconTint = when {
